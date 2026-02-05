@@ -1,10 +1,32 @@
-import React, { useEffect, useRef, forwardRef, useImperativeHandle } from 'react';
+import React, { useEffect, useRef, forwardRef, useImperativeHandle, useState } from 'react';
 import { gsap } from 'gsap';
-import taskyAvatar from '../../assets/tasky.png';
+import taskyIdle from '../../assets/tasky-idle.png';
+import taskyThinking from '../../assets/tasky-thinking.png';
+import taskyAction from '../../assets/tasky-action.png';
 
-export type AvatarEmotion = 
+// Map emotions to their corresponding avatar images
+const getAvatarImageForEmotion = (emotion: AvatarEmotion): string => {
+  switch (emotion) {
+    case 'thinking':
+    case 'confused':
+    case 'focused':
+    case 'listening':
+      return taskyThinking;
+    case 'speaking':
+    case 'happy':
+    case 'excited':
+    case 'error':
+      return taskyAction;
+    case 'idle':
+    case 'sleeping':
+    default:
+      return taskyIdle;
+  }
+};
+
+export type AvatarEmotion =
   | 'idle'
-  | 'listening' 
+  | 'listening'
   | 'thinking'
   | 'speaking'
   | 'happy'
@@ -37,16 +59,22 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
 }, ref) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const avatarRef = useRef<HTMLImageElement>(null);
+  const avatarRef2 = useRef<HTMLImageElement>(null); // Second image for crossfade
   const glowRef = useRef<HTMLDivElement>(null);
   const particlesRef = useRef<HTMLDivElement>(null);
-  
+
   // Store animation timeline
   const tlRef = useRef<gsap.core.Timeline | null>(null);
   const audioTlRef = useRef<gsap.core.Tween | null>(null);
-  
+
   // Current state
   const currentEmotionRef = useRef<AvatarEmotion>(emotion);
   const currentAudioLevelRef = useRef<number>(audioLevel);
+
+  // Image state for crossfade transitions
+  const [currentImage, setCurrentImage] = useState(getAvatarImageForEmotion(emotion));
+  const [nextImage, setNextImage] = useState<string | null>(null);
+  const [isTransitioning, setIsTransitioning] = useState(false);
 
   // Expose methods to parent
   useImperativeHandle(ref, () => ({
@@ -58,25 +86,25 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
       currentAudioLevelRef.current = level;
       animateAudioLevel(level);
     },
-    containerRef,
-    avatarRef,
-    particlesRef
+    containerRef: containerRef as React.RefObject<HTMLDivElement>,
+    avatarRef: avatarRef as React.RefObject<HTMLImageElement>,
+    particlesRef: particlesRef as React.RefObject<HTMLDivElement>
   }));
-  
+
   // Initialize GSAP defaults
   useEffect(() => {
     gsap.defaults({
       ease: "power2.inOut",
       duration: 0.5
     });
-    
+
     return () => {
       // Cleanup animations on unmount
       tlRef.current?.kill();
       audioTlRef.current?.kill();
     };
   }, []);
-  
+
   // Initial emotion animation
   useEffect(() => {
     animateEmotion(emotion);
@@ -89,19 +117,57 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
 
   const animateEmotion = (targetEmotion: AvatarEmotion) => {
     if (!avatarRef.current || !containerRef.current) return;
-    
+
     // Kill previous animation
     tlRef.current?.kill();
-    
+
+    // Handle image transition with crossfade
+    const newImage = getAvatarImageForEmotion(targetEmotion);
+
+    // Sync with mascot window
+    try {
+      let state = 'idle';
+      if (['thinking', 'confused', 'focused', 'listening'].includes(targetEmotion)) state = 'thinking';
+      else if (['speaking', 'happy', 'excited', 'error'].includes(targetEmotion)) state = 'action';
+
+      (window as any).electronAPI.send('tasky:set-state', state);
+    } catch (e) {
+      console.warn('Failed to sync mascot state via IPC:', e);
+    }
+
+    if (newImage !== currentImage && !isTransitioning) {
+      setIsTransitioning(true);
+      setNextImage(newImage);
+
+      // Crossfade animation
+      if (avatarRef.current && avatarRef2.current) {
+        avatarRef2.current.src = newImage;
+        gsap.timeline()
+          .to(avatarRef2.current, { opacity: 1, duration: 0.3, ease: 'power2.inOut' })
+          .to(avatarRef.current, { opacity: 0, duration: 0.3, ease: 'power2.inOut' }, '<')
+          .call(() => {
+            setCurrentImage(newImage);
+            setNextImage(null);
+            setIsTransitioning(false);
+            if (avatarRef.current) avatarRef.current.style.opacity = '1';
+            if (avatarRef2.current) avatarRef2.current.style.opacity = '0';
+          });
+      } else {
+        // Fallback: direct swap
+        setCurrentImage(newImage);
+        setIsTransitioning(false);
+      }
+    }
+
     // Create new timeline
     const tl = gsap.timeline();
     tlRef.current = tl;
-    
+
     // Reset transforms
     gsap.set(avatarRef.current, {
-      clearProps: "all"
+      clearProps: "transform,filter"
     });
-    
+
     switch (targetEmotion) {
       case 'idle':
         // Gentle floating animation
@@ -112,7 +178,7 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           yoyo: true,
           ease: "sine.inOut"
         });
-        
+
         // Subtle scale breathing
         tl.to(avatarRef.current, {
           scale: 1.02,
@@ -122,7 +188,7 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           ease: "sine.inOut"
         }, 0);
         break;
-        
+
       case 'listening':
         // Pulse effect
         tl.to(avatarRef.current, {
@@ -132,7 +198,7 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           yoyo: true,
           ease: "sine.inOut"
         });
-        
+
         // Add glow effect
         if (glowRef.current) {
           tl.to(glowRef.current, {
@@ -143,7 +209,7 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
             yoyo: true
           }, 0);
         }
-        
+
         // Tilt animation
         tl.to(avatarRef.current, {
           rotation: -5,
@@ -153,7 +219,7 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           ease: "sine.inOut"
         }, 0);
         break;
-        
+
       case 'thinking':
         // Rotate back and forth
         tl.to(avatarRef.current, {
@@ -161,26 +227,26 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           duration: 1,
           ease: "power1.inOut"
         })
-        .to(avatarRef.current, {
-          rotation: 10,
-          duration: 2,
-          repeat: -1,
-          yoyo: true,
-          ease: "sine.inOut"
-        });
-        
+          .to(avatarRef.current, {
+            rotation: 10,
+            duration: 2,
+            repeat: -1,
+            yoyo: true,
+            ease: "sine.inOut"
+          });
+
         // Scale down slightly
         tl.to(avatarRef.current, {
           scale: 0.95,
           duration: 0.5
         }, 0);
-        
+
         // Add thinking particles
         if (particlesRef.current) {
           createThinkingParticles(particlesRef.current);
         }
         break;
-        
+
       case 'speaking':
         // Bounce animation synced with speaking
         tl.to(avatarRef.current, {
@@ -190,7 +256,7 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           yoyo: true,
           ease: "sine.inOut"
         });
-        
+
         // Slight rotation wiggle
         tl.to(avatarRef.current, {
           rotation: -3,
@@ -200,7 +266,7 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           ease: "sine.inOut"
         }, 0);
         break;
-        
+
       case 'happy':
         // Jump animation
         tl.to(avatarRef.current, {
@@ -208,72 +274,72 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           duration: 0.3,
           ease: "back.out(2)"
         })
-        .to(avatarRef.current, {
-          y: 0,
-          duration: 0.3,
-          ease: "bounce.out"
-        })
-        .to(avatarRef.current, {
-          rotation: 360,
-          duration: 0.6,
-          ease: "power2.out"
-        }, 0.3);
-        
+          .to(avatarRef.current, {
+            y: 0,
+            duration: 0.3,
+            ease: "bounce.out"
+          })
+          .to(avatarRef.current, {
+            rotation: 360,
+            duration: 0.6,
+            ease: "power2.out"
+          }, 0.3);
+
         // Squash and stretch
         tl.to(avatarRef.current, {
           scaleX: 1.2,
           scaleY: 0.8,
           duration: 0.1
         }, 0)
-        .to(avatarRef.current, {
-          scaleX: 0.9,
-          scaleY: 1.1,
-          duration: 0.1
-        })
-        .to(avatarRef.current, {
-          scaleX: 1,
-          scaleY: 1,
-          duration: 0.2,
-          ease: "elastic.out(1, 0.3)"
-        });
-        
+          .to(avatarRef.current, {
+            scaleX: 0.9,
+            scaleY: 1.1,
+            duration: 0.1
+          })
+          .to(avatarRef.current, {
+            scaleX: 1,
+            scaleY: 1,
+            duration: 0.2,
+            ease: "elastic.out(1, 0.3)"
+          });
+
         // Add happy particles
         if (particlesRef.current) {
           createHappyParticles(particlesRef.current);
         }
         break;
-        
+
       case 'confused':
         // Wobble animation
         tl.to(avatarRef.current, {
           rotation: -15,
           duration: 0.2
         })
-        .to(avatarRef.current, {
-          rotation: 15,
-          duration: 0.2
-        })
-        .to(avatarRef.current, {
-          rotation: -10,
-          duration: 0.2
-        })
-        .to(avatarRef.current, {
-          rotation: 10,
-          duration: 0.2
-        })
-        .to(avatarRef.current, {
-          rotation: 0,
-          duration: 0.3,
-          ease: "elastic.out(1, 0.5)"
-        });
-        
+          .to(avatarRef.current, {
+            rotation: 15,
+            duration: 0.2
+          })
+          .to(avatarRef.current, {
+            rotation: -10,
+            duration: 0.2
+          })
+          .to(avatarRef.current, {
+            rotation: 10,
+            duration: 0.2
+          })
+          .to(avatarRef.current, {
+            rotation: 0,
+            duration: 0.3,
+            ease: "elastic.out(1, 0.5)"
+          });
+
         // Slight shrink
         tl.to(avatarRef.current, {
           scale: 0.9,
           duration: 0.5
         }, 0);
         break;
-        
+
       case 'sleeping':
         // Slow breathing
         tl.to(avatarRef.current, {
@@ -283,7 +349,7 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           yoyo: true,
           ease: "sine.inOut"
         });
-        
+
         // Gentle sway
         tl.to(avatarRef.current, {
           rotation: -2,
@@ -292,19 +358,19 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           yoyo: true,
           ease: "sine.inOut"
         }, 0);
-        
+
         // Fade slightly
         tl.to(avatarRef.current, {
           opacity: 0.8,
           duration: 1
         }, 0);
-        
+
         // Z particles
         if (particlesRef.current) {
           createSleepingZs(particlesRef.current);
         }
         break;
-        
+
       case 'excited':
         // Rapid bounce
         tl.to(avatarRef.current, {
@@ -314,7 +380,7 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           yoyo: true,
           ease: "power2.out"
         });
-        
+
         // Scale pulse
         tl.to(avatarRef.current, {
           scale: 1.1,
@@ -323,7 +389,7 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           yoyo: true,
           ease: "power2.out"
         }, 0);
-        
+
         // Rotation shake
         tl.to(avatarRef.current, {
           rotation: -10,
@@ -333,21 +399,21 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           ease: "none"
         }, 0);
         break;
-        
+
       case 'focused':
         // Lock in position with subtle pulse
         tl.to(avatarRef.current, {
           scale: 1.05,
           duration: 0.3
         })
-        .to(avatarRef.current, {
-          scale: 1,
-          duration: 2,
-          repeat: -1,
-          yoyo: true,
-          ease: "sine.inOut"
-        });
-        
+          .to(avatarRef.current, {
+            scale: 1,
+            duration: 2,
+            repeat: -1,
+            yoyo: true,
+            ease: "sine.inOut"
+          });
+
         // Add focus lines
         if (glowRef.current) {
           gsap.to(glowRef.current, {
@@ -357,7 +423,7 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           });
         }
         break;
-        
+
       case 'error':
         // Shake animation
         tl.to(avatarRef.current, {
@@ -367,7 +433,7 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           yoyo: true,
           ease: "none"
         });
-        
+
         // Red tint flash
         tl.to(avatarRef.current, {
           filter: "hue-rotate(-50deg) saturate(2)",
@@ -375,7 +441,7 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           repeat: 2,
           yoyo: true
         }, 0);
-        
+
         // Scale down
         tl.to(avatarRef.current, {
           scale: 0.9,
@@ -387,10 +453,10 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
 
   const animateAudioLevel = (level: number) => {
     if (!avatarRef.current || currentEmotionRef.current !== 'speaking') return;
-    
+
     // Kill previous audio animation
     audioTlRef.current?.kill();
-    
+
     // Animate scale based on audio level
     audioTlRef.current = gsap.to(avatarRef.current, {
       scaleY: 1 + level * 0.2,
@@ -399,9 +465,9 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
       ease: "none"
     });
   };
-  
+
   return (
-    <div 
+    <div
       ref={containerRef}
       className="tasky-avatar-container"
       onClick={onClick}
@@ -429,21 +495,42 @@ export const TaskyGSAPAvatar = forwardRef<TaskyGSAPAvatarRef, TaskyGSAPAvatarPro
           pointerEvents: 'none'
         }}
       />
-      
+
       {/* Main avatar image */}
       <img
         ref={avatarRef}
-        src={taskyAvatar}
+        src={currentImage}
         alt="Tasky"
         style={{
           width: '100%',
           height: '100%',
           objectFit: 'contain',
-          transformOrigin: 'center bottom'
+          transformOrigin: 'center bottom',
+          position: 'absolute',
+          top: 0,
+          left: 0
         }}
         draggable={false}
       />
-      
+
+      {/* Second image for crossfade transitions */}
+      <img
+        ref={avatarRef2}
+        src={nextImage || currentImage}
+        alt="Tasky"
+        style={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'contain',
+          transformOrigin: 'center bottom',
+          position: 'absolute',
+          top: 0,
+          left: 0,
+          opacity: 0
+        }}
+        draggable={false}
+      />
+
       {/* Particle container */}
       <div
         ref={particlesRef}
@@ -467,7 +554,7 @@ TaskyGSAPAvatar.displayName = 'TaskyGSAPAvatar';
 function createThinkingParticles(container: HTMLElement) {
   // Clear existing particles
   container.innerHTML = '';
-  
+
   // Create thinking dots
   for (let i = 0; i < 3; i++) {
     const dot = document.createElement('div');
@@ -482,7 +569,7 @@ function createThinkingParticles(container: HTMLElement) {
       right: ${-10 - i * 15}px;
     `;
     container.appendChild(dot);
-    
+
     gsap.to(dot, {
       opacity: 1,
       y: -5,
@@ -497,10 +584,10 @@ function createThinkingParticles(container: HTMLElement) {
 
 function createHappyParticles(container: HTMLElement) {
   container.innerHTML = '';
-  
+
   // Create heart particles
   const hearts = ['❤️', '💜', '💙', '💚', '💛'];
-  
+
   for (let i = 0; i < 5; i++) {
     const heart = document.createElement('div');
     heart.className = 'happy-particle';
@@ -513,10 +600,10 @@ function createHappyParticles(container: HTMLElement) {
       transform: translate(-50%, -50%);
     `;
     container.appendChild(heart);
-    
+
     const angle = (i / 5) * Math.PI * 2;
     const distance = 60;
-    
+
     gsap.fromTo(heart, {
       x: 0,
       y: 0,
@@ -536,7 +623,7 @@ function createHappyParticles(container: HTMLElement) {
 
 function createSleepingZs(container: HTMLElement) {
   container.innerHTML = '';
-  
+
   // Create floating Z's
   const createZ = (delay: number) => {
     const z = document.createElement('div');
@@ -551,7 +638,7 @@ function createSleepingZs(container: HTMLElement) {
       right: -20px;
     `;
     container.appendChild(z);
-    
+
     gsap.fromTo(z, {
       x: 0,
       y: 0,
@@ -564,12 +651,12 @@ function createSleepingZs(container: HTMLElement) {
       delay: delay,
       repeat: -1,
       ease: "power1.out",
-      onRepeat: function() {
+      onRepeat: function () {
         gsap.set(this.targets()[0], { x: 0, y: 0, opacity: 0 });
       }
     });
   };
-  
+
   for (let i = 0; i < 3; i++) {
     createZ(i * 0.7);
   }

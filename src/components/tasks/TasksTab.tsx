@@ -62,109 +62,108 @@ export const TasksTab: React.FC<TasksTabProps> = ({
       <Card className="flex-1 bg-card border-border shadow-2xl rounded-3xl overflow-hidden">
         <CardContent className="p-6 h-full flex flex-col">
           <div className="tasks-header text-center mb-6">
-        <h1 className="text-2xl font-bold text-card-foreground">
-          📋 Task Management
-        </h1>
-        <p className="text-muted-foreground mt-1 text-center">
-          Organize and track your tasks efficiently
-        </p>
-        <div className="mt-4 flex items-center justify-center gap-3">
-          <Button 
-            onClick={() => setShowCreateModal(true)}
-            className="shadow-xl hover:shadow-2xl transition-all duration-300 hover:scale-[1.02] rounded-2xl px-4 py-2 font-semibold flex items-center gap-2"
-            style={{
-              backgroundColor: `hsl(var(--button))`,
-              color: `hsl(var(--button-foreground))`,
-              border: 'none'
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = `hsl(var(--button) / 0.9)`;
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = `hsl(var(--button))`;
-            }}
-          >
-            <Plus className="h-4 w-4" />
-            <span className="font-semibold">New Task</span>
-          </Button>
-          <Button 
-            variant="outline"
-            onClick={handleImport}
-            className="rounded-xl px-4 py-2 flex items-center gap-2 text-button-foreground"
-            style={{
-              borderColor: `hsl(var(--button))`,
-              color: `hsl(var(--button-foreground))`,
-              backgroundColor: 'transparent'
-            }}
-            onMouseEnter={(e) => {
-              e.currentTarget.style.backgroundColor = `hsl(var(--button) / 0.1)`;
-            }}
-            onMouseLeave={(e) => {
-              e.currentTarget.style.backgroundColor = 'transparent';
-            }}
-          >
-            <Upload className="h-4 w-4" />
-            <span className="font-semibold">Import</span>
-          </Button>
-        </div>
-      </div>
+            <h1 className="text-2xl font-bold text-card-foreground">
+              📋 Task Management
+            </h1>
+            <p className="text-muted-foreground mt-1 text-center">
+              Organize and track your tasks efficiently
+            </p>
+            <div className="mt-4 flex items-center justify-center gap-3">
+              <Button
+                onClick={() => setShowCreateModal(true)}
+                className="shadow-xl hover:shadow-2xl transition-all duration-300 hover:scale-[1.02] rounded-2xl px-4 py-2 font-semibold flex items-center gap-2"
+                style={{
+                  backgroundColor: `hsl(var(--button))`,
+                  color: `hsl(var(--button-foreground))`,
+                  border: 'none'
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.backgroundColor = `hsl(var(--button) / 0.9)`;
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.backgroundColor = `hsl(var(--button))`;
+                }}
+              >
+                <Plus className="h-4 w-4" />
+                <span className="font-semibold">New Task</span>
+              </Button>
+              <Button
+                onClick={handleImport}
+                className="shadow-xl hover:shadow-2xl transition-all duration-300 hover:scale-[1.02] rounded-2xl px-4 py-2 font-semibold flex items-center gap-2"
+                style={{
+                  backgroundColor: `hsl(var(--button))`,
+                  color: `hsl(var(--button-foreground))`,
+                  border: 'none'
+                }}
+                onMouseEnter={(e) => {
+                  e.currentTarget.style.backgroundColor = `hsl(var(--button) / 0.9)`;
+                }}
+                onMouseLeave={(e) => {
+                  e.currentTarget.style.backgroundColor = `hsl(var(--button))`;
+                }}
+              >
+                <Upload className="h-4 w-4" />
+                <span className="font-semibold">Import</span>
+              </Button>
+            </div>
+          </div>
 
-      {/* Removed Task Overview and Filters per request */}
-      
-      {/* Modal create form */}
-      <Modal
-        open={showCreateModal}
-        title="Create New Task"
-        onClose={() => setShowCreateModal(false)}
-        maxWidth={560}
-        fullHeight
-        tone="background"
-        backdropClass="bg-black/60"
-      >
-        <TaskForm 
-          forceExpanded 
-          noCard
-          onCreateTask={(t) => { onCreateTask(t); setShowCreateModal(false); }}
-          onCancel={() => setShowCreateModal(false)}
-        />
-      </Modal>
+          {/* Removed Task Overview and Filters per request */}
 
-      {/* Modal edit form */}
-      <Modal
-        open={!!editingTask}
-        title="Edit Task"
-        onClose={() => setEditingTask(null)}
-        maxWidth={560}
-        fullHeight
-        tone="background"
-        backdropClass="bg-black/60"
-      >
-        {editingTask && (
-          <TaskForm
-            forceExpanded
-            noCard
-            initial={editingTask.schema as any}
-            submitLabel="Save Changes"
-            onSubmitOverride={(updates) => {
-              const flatUpdates: any = {
-                title: updates.title,
-                description: updates.description,
-                assignedAgent: updates.assignedAgent,
-                executionPath: updates.executionPath,
-                affectedFiles: updates.affectedFiles,
-              };
-              onUpdateTask(editingTask.schema.id, flatUpdates);
-              setEditingTask(null);
-            }}
-            onCancel={() => setEditingTask(null)}
-            // onCreateTask is required by type but unused when onSubmitOverride is provided
-            onCreateTask={() => {}}
-          />
-        )}
-      </Modal>
-      
+          {/* Modal create form */}
+          <Modal
+            open={showCreateModal}
+            title="Create New Task"
+            onClose={() => setShowCreateModal(false)}
+            maxWidth={560}
+            fullHeight
+            tone="background"
+            backdropClass="bg-black/60"
+          >
+            <TaskForm
+              forceExpanded
+              noCard
+              onCreateTask={(t) => { onCreateTask(t); setShowCreateModal(false); }}
+              onCancel={() => setShowCreateModal(false)}
+            />
+          </Modal>
+
+          {/* Modal edit form */}
+          <Modal
+            open={!!editingTask}
+            title="Edit Task"
+            onClose={() => setEditingTask(null)}
+            maxWidth={560}
+            fullHeight
+            tone="background"
+            backdropClass="bg-black/60"
+          >
+            {editingTask && (
+              <TaskForm
+                forceExpanded
+                noCard
+                initial={editingTask.schema as any}
+                submitLabel="Save Changes"
+                onSubmitOverride={(updates) => {
+                  const flatUpdates: any = {
+                    title: updates.title,
+                    description: updates.description,
+                    assignedAgent: updates.assignedAgent,
+                    executionPath: updates.executionPath,
+                    affectedFiles: updates.affectedFiles,
+                  };
+                  onUpdateTask(editingTask.schema.id, flatUpdates);
+                  setEditingTask(null);
+                }}
+                onCancel={() => setEditingTask(null)}
+                // onCreateTask is required by type but unused when onSubmitOverride is provided
+                onCreateTask={() => { }}
+              />
+            )}
+          </Modal>
+
           <div className="flex-1 overflow-y-auto min-h-0 no-scrollbar">
-            <TaskList 
+            <TaskList
               tasks={filteredTasks}
               onUpdateTask={onUpdateTask}
               onDeleteTask={onDeleteTask}

@@ -11,17 +11,14 @@ import * as path from 'path';
 import * as fs from 'fs';
 import logger from '../lib/logger';
 
-interface AvatarData {
-  selectedAvatar: string;
-  avatars: Record<string, string>;
-}
+
 
 class TaskyAssistant {
   private window: BrowserWindow | null;
   public isVisible: boolean;
   private isPersistent: boolean;
   private isDelivering: boolean;
-  private selectedAvatar: string;
+
 
 
 
@@ -36,7 +33,7 @@ class TaskyAssistant {
     this.isVisible = false;
     this.isPersistent = true; // Always show as desktop companion
     this.isDelivering = false; // Track if currently delivering notification
-    this.selectedAvatar = 'Tasky'; // Default avatar
+
 
 
 
@@ -136,20 +133,7 @@ class TaskyAssistant {
 
     // Add DOM ready event to verify content loads
     this.window.webContents.once('dom-ready', () => {
-      // Send initial avatar data
-      setTimeout(() => {
-        const avatarData: AvatarData = {
-          selectedAvatar: this.selectedAvatar,
-          avatars: {
-            'Tasky': 'image' // Indicates to use the tasky.png image
-          }
-        };
-        this.window?.webContents.send('set-initial-avatar', avatarData);
-
-
-
-
-      }, 100);
+      // Setup complete
     });
 
     this.window.webContents.on('did-finish-load', () => {
@@ -175,8 +159,6 @@ class TaskyAssistant {
         this.hitTestTimer = null;
       }
     });
-
-    // DevTools removed for production
 
     // Start main-process hit testing loop to ensure reliable capture/click-through
     this.startHitTestLoop();
@@ -248,11 +230,6 @@ class TaskyAssistant {
     }
     this.hitTestTimer = setInterval(() => {
       if (!this.window || this.window.isDestroyed()) return;
-      // If neither dragging nor bubble is active, keep pass-through and skip work
-      if (!this.draggingEnabled && !this.bubbleVisible) {
-        try { this.window.setIgnoreMouseEvents(true, { forward: true }); } catch { }
-        return;
-      }
       try {
         const bounds = this.window.getBounds();
         const cursor = screen.getCursorScreenPoint();
@@ -261,11 +238,12 @@ class TaskyAssistant {
         const withinWindow = localX >= 0 && localY >= 0 && localX <= bounds.width && localY <= bounds.height;
         let shouldCapture = false;
         if (withinWindow) {
-          // Avatar area (centered in 115x110)
+          // Avatar area (centered in 115x110) - always capture clicks on avatar for dblclick support
           const inAvatar = localX >= 12 && localX <= 102 && localY >= 10 && localY <= 100;
           let inBubble = false;
 
-          shouldCapture = (this.draggingEnabled && inAvatar) || inBubble;
+          // Allow avatar clicks even when dragging is disabled (for double-click to open settings)
+          shouldCapture = inAvatar || inBubble;
         }
         this.window.setIgnoreMouseEvents(!shouldCapture, { forward: true });
       } catch {
@@ -273,6 +251,7 @@ class TaskyAssistant {
       }
     }, 100);
   }
+
 
   private createAssistantHTML(): string {
     const scriptPath = path.join(__dirname, 'assistant-script.js');
@@ -432,41 +411,16 @@ class TaskyAssistant {
     }
   }
 
-  setAvatar(avatarName: string): void {
-    this.selectedAvatar = avatarName;
-
+  setState(state: string): void {
     if (this.window) {
-      this.window.webContents.send('tasky-change-avatar', avatarName);
-
-      // If it's a custom avatar, also send the custom path immediately
-      if (avatarName === 'Custom' || avatarName.startsWith('custom_')) {
-        setTimeout(() => {
-          const { Storage } = require('./storage');
-          const store = new Storage();
-          const customPath = store.getSetting('customAvatarPath');
-          if (customPath) {
-            this.setCustomAvatarPath(customPath);
-          }
-        }, 200);
-      }
+      this.window.webContents.send('tasky-set-state', state);
     }
   }
-
 
   setDraggingMode(enabled: boolean): void {
     this.draggingEnabled = enabled;
     if (this.window && this.window.webContents) {
       this.window.webContents.send('set-dragging-mode', enabled);
-    }
-  }
-
-  setCustomAvatarPath(filePath: string): void {
-    if (this.window) {
-      setTimeout(() => {
-        if (this.window && !this.window.isDestroyed()) {
-          this.window.webContents.send('tasky-set-custom-avatar', filePath);
-        }
-      }, 100);
     }
   }
 

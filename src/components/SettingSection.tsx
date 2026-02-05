@@ -20,7 +20,7 @@ export const SettingSection: React.FC<SettingSectionProps> = ({ title, icon, chi
           {title}
         </CardTitle>
       </CardHeader>
-      <CardContent className="space-y-3 px-3 sm:px-5 py-3">
+      <CardContent className="space-y-3 px-4 sm:px-6 py-4">
         {children}
       </CardContent>
     </Card>

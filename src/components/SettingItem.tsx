@@ -26,7 +26,7 @@ export const SettingItem: React.FC<SettingItemProps> = ({
   controlClassName
 }) => {
   return (
-    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 py-4 px-4 rounded-xl hover:bg-muted/30 transition-colors duration-200 min-h-[72px]">
+    <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 py-4 px-4 sm:px-6 rounded-xl hover:bg-muted/30 transition-colors duration-200 min-h-[72px]">
       <div className="flex items-start gap-4">
         <div className="flex items-center justify-center w-10 h-10 flex-shrink-0">
           <span className="text-lg">{icon}</span>
@@ -43,7 +43,7 @@ export const SettingItem: React.FC<SettingItemProps> = ({
         </div>
       </div>
 
-      <div className="flex-shrink-0 flex items-center sm:mt-0 w-full sm:w-auto overflow-visible self-end sm:self-auto sm:ml-auto">
+      <div className="flex-shrink-0 flex items-center sm:mt-0 min-w-0 sm:w-auto overflow-hidden self-start sm:self-auto sm:ml-auto pr-2 sm:pr-0">
         {type === 'custom' && customComponent}
 
         {type === 'switch' && !options.length && (
@@ -74,9 +74,8 @@ export const SettingItem: React.FC<SettingItemProps> = ({
           <Select
             value={value}
             onValueChange={onChange}
-            className={`min-w-[160px] max-w-full ${controlClassName || ''}`}
+            className={`min-w-[140px] ${controlClassName || 'max-w-[200px]'}`}
             style={{
-              maxWidth: '100%',
               fontFamily: options.find(opt => opt.value === value)?.fontFamily
             }}
           >
@@ -84,7 +83,7 @@ export const SettingItem: React.FC<SettingItemProps> = ({
               <SelectItem
                 key={option.value}
                 value={option.value}
-                style={{ fontFamily: option.fontFamily, maxWidth: '100%' }}
+                style={{ fontFamily: option.fontFamily }}
               >
                 {option.label}
               </SelectItem>

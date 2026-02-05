@@ -5,6 +5,7 @@ import { MessageSkeleton } from './MessageSkeleton';
 import { AdaptiveCardRenderer } from './AdaptiveCardRenderer';
 import { InlineConfirmation } from './InlineConfirmation';
 import { ToolCallDisplay } from './ToolCallDisplay';
+import { TypingIndicator } from './TypingIndicator';
 import type { ChatMessage, ToolEvent } from './types';
 
 interface MessageItem {
@@ -52,7 +53,7 @@ export const MessageContainer: React.FC<MessageContainerProps> = ({
           });
           return;
         }
-      } catch {}
+      } catch { }
 
       // Regular message
       allItems.push({
@@ -72,7 +73,7 @@ export const MessageContainer: React.FC<MessageContainerProps> = ({
         args: pendingConfirm.args,
         timestamp: Date.now()
       };
-      
+
       allItems.push({
         id: `confirm-${pendingConfirm.id}`,
         type: 'tool-confirm',
@@ -107,10 +108,10 @@ export const MessageContainer: React.FC<MessageContainerProps> = ({
     // Sort by timestamp
     allItems.sort((a, b) => a.timestamp - b.timestamp);
 
-    // Add streaming skeleton at the end if needed (only if no tool events are active)
-    if (isStreaming && !toolEvents.some(e => e.phase === 'start')) {
+    // Add typing indicator if streaming but no content yet
+    if (isStreaming && !streamingContent) {
       allItems.push({
-        id: 'streaming',
+        id: 'typing',
         type: 'skeleton',
         timestamp: Date.now()
       });
@@ -126,14 +127,14 @@ export const MessageContainer: React.FC<MessageContainerProps> = ({
           switch (item.type) {
             case 'message':
               if (!item.content) return null;
-              
+
               // Skip empty messages (these are placeholders for streaming that never got content)
               if (!item.content.content || item.content.content.trim() === '') {
                 return null;
               }
-              
+
               // Check if this is the last assistant message and we're streaming
-              const isLastAssistant = 
+              const isLastAssistant =
                 item.content.role === 'assistant' &&
                 items[items.length - 1]?.id === item.id &&
                 isStreaming;
@@ -179,7 +180,7 @@ export const MessageContainer: React.FC<MessageContainerProps> = ({
                   animate={{ opacity: 1 }}
                   exit={{ opacity: 0 }}
                 >
-                  <MessageSkeleton />
+                  <TypingIndicator />
                 </motion.div>
               );
 

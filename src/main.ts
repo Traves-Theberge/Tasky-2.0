@@ -427,24 +427,13 @@ app.whenReady().then(async () => {
   // Reminders loading removed
   const settings = store.getAllSettings();
 
-  // Initialize Tasky assistant with saved avatar
+  // Initialize Tasky assistant
   assistant = new TaskyAssistant();
-  const savedAvatar = settings.selectedAvatar || 'Tasky';
-  assistant.setAvatar(savedAvatar);
+
 
   // Notification utility now gets assistant reference from global scope automatically
 
-  // If it's a custom avatar, set the custom path
-  if (savedAvatar === 'Custom' || savedAvatar.startsWith('custom_')) {
-    const customPath = settings.customAvatarPath;
-    if (customPath) {
-      setTimeout(() => {
-        if (assistant && assistant.window) {
-          assistant.setCustomAvatarPath(customPath);
-        }
-      }, 3000);
-    }
-  }
+
 
   // Apply dragging setting
   const enableDragging = settings.enableDragging !== undefined ? settings.enableDragging : true;
@@ -844,9 +833,7 @@ ipcMain.on('set-setting', (event, key, value) => {
         });
         break;
 
-      case 'selectedAvatar':
-        // Avatar change is handled by the change-avatar IPC call
-        break;
+
       case 'llmSystemPrompt':
         // No immediate side-effects; renderer will read this on next send
         break;
@@ -958,17 +945,7 @@ ipcMain.on('change-avatar', (event, avatar) => {
     // Simply change the avatar without destroying the assistant
     assistant.setAvatar(avatar);
 
-    // If it's a custom avatar, also send the path immediately
-    if (avatar === 'Custom' || avatar.startsWith('custom_')) {
-      const customPath = store?.getSetting('customAvatarPath');
-      if (customPath) {
-        setTimeout(() => {
-          if (assistant && assistant.window) {
-            assistant.setCustomAvatarPath(customPath);
-          }
-        }, 1000);
-      }
-    }
+
 
     // Send a message from the new avatar
     // setTimeout(() => {
@@ -978,6 +955,12 @@ ipcMain.on('change-avatar', (event, avatar) => {
     //     assistant.speak(`Hi! I'm your new ${avatar} companion! 🎉`);
     //   }
     // }, 500);
+  }
+});
+
+ipcMain.on('tasky:set-state', (event, state) => {
+  if (assistant) {
+    assistant.setState(state);
   }
 });
 
@@ -1003,98 +986,19 @@ try {
   });
 } catch { }
 
-ipcMain.handle('select-avatar-file', async () => {
-  if (!mainWindow) return null;
-
+// Handler for getting the built-in Tasky avatar by state
+ipcMain.handle('get-tasky-avatar-data-url', async (event, state = 'idle') => {
   try {
-    // Use non-destructured approach for compatibility
-    const result = await dialog.showOpenDialog(mainWindow, {
-      title: 'Select Avatar Image',
-      filters: [
-        { name: 'Images', extensions: ['jpg', 'jpeg', 'png', 'gif', 'bmp', 'webp'] }
-      ],
-      properties: ['openFile']
-    });
-
-    // Handle result as any to work around type issues
-    const dialogResult = result as any;
-
-    if (dialogResult.canceled || !dialogResult.filePaths || dialogResult.filePaths.length === 0) {
-      return null;
-    }
-
-    const filePath = dialogResult.filePaths[0];
-
-    // Test if file exists
-    if (fs.existsSync(filePath)) {
-      logger.debug('✅ File exists and is accessible');
-      return filePath;
-    } else {
-      logger.debug('❌ File does not exist or is not accessible');
-      return null;
-    }
-  } catch (error) {
-    logger.debug('Error selecting avatar file:', error as any);
-    return null;
-  }
-});
-
-ipcMain.handle('get-avatar-data-url', async (event, filePath) => {
-  try {
-    const fs = require('fs');
-    const path = require('path');
-
-    if (!fs.existsSync(filePath)) {
-      throw new Error('File does not exist');
-    }
-
-    const imageBuffer = fs.readFileSync(filePath);
-    const extname = path.extname(filePath).toLowerCase();
-
-    // Determine MIME type
-    let mimeType = 'image/png'; // default
-    switch (extname) {
-      case '.jpg':
-      case '.jpeg':
-        mimeType = 'image/jpeg';
-        break;
-      case '.png':
-        mimeType = 'image/png';
-        break;
-      case '.gif':
-        mimeType = 'image/gif';
-        break;
-      case '.bmp':
-        mimeType = 'image/bmp';
-        break;
-      case '.webp':
-        mimeType = 'image/webp';
-        break;
-    }
-
-    const base64Image = imageBuffer.toString('base64');
-    return `data:${mimeType};base64,${base64Image}`;
-  } catch (error) {
-    logger.debug('Error reading avatar file:', error as any);
-    return null;
-  }
-});
-
-// Handler for getting the built-in Tasky avatar
-ipcMain.handle('get-tasky-avatar-data-url', async () => {
-  try {
-    // Try multiple possible paths for the tasky.png file
+    const filename = `tasky-${state}.png`;
     const possiblePaths = [
       // Development paths
-      path.join(__dirname, '..', 'src', 'assets', 'tasky.png'),
-      path.join(process.cwd(), 'src', 'assets', 'tasky.png'),
-      path.join(__dirname, '..', '..', 'src', 'assets', 'tasky.png'),
+      path.join(__dirname, '..', 'src', 'assets', filename),
+      path.join(process.cwd(), 'src', 'assets', filename),
+      path.join(__dirname, '..', '..', 'src', 'assets', filename),
       // Packaged app paths
-      path.join(process.resourcesPath, 'app.asar', 'src', 'assets', 'tasky.png'),
-      path.join(process.resourcesPath, 'src', 'assets', 'tasky.png'),
-      path.join(app.getAppPath(), 'src', 'assets', 'tasky.png'),
-      // Additional fallback paths
-      path.join(process.resourcesPath, 'app', 'src', 'assets', 'tasky.png')
+      path.join(process.resourcesPath, 'app.asar', 'src', 'assets', filename),
+      path.join(process.resourcesPath, 'src', 'assets', filename),
+      path.join(app.getAppPath(), 'src', 'assets', filename)
     ];
 
     let taskyImagePath: string | null = null;
@@ -1102,13 +1006,13 @@ ipcMain.handle('get-tasky-avatar-data-url', async () => {
     for (const testPath of possiblePaths) {
       if (fs.existsSync(testPath)) {
         taskyImagePath = testPath;
-        logger.debug('✓ Found Tasky avatar at:', taskyImagePath);
+        logger.debug(`✓ Found Tasky avatar (${state}) at:`, taskyImagePath);
         break;
       }
     }
 
     if (!taskyImagePath) {
-      logger.debug('❌ Tasky avatar not found in any of the expected locations');
+      logger.debug(`❌ Tasky avatar (${state}) not found in any of the expected locations`);
       return null;
     }
 

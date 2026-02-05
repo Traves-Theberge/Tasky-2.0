@@ -161,6 +161,7 @@ window.addEventListener('DOMContentLoaded', () => {
           const img = document.createElement('img');
           img.src = dataUrl;
           img.alt = 'Tasky';
+          img.className = 'current';
           img.style.width = '80px';
           img.style.height = '80px';
           img.draggable = false;
@@ -206,74 +207,68 @@ ipcRenderer.on('tasky-speak', (event: any, text: string) => {
   }, 5000);
 });
 
-ipcRenderer.on('tasky-change-avatar', (event: any, avatarName: string) => {
-  if (!character) return;
+// Update avatar state with crossfade
+let currentAvatarState = 'idle';
+let isAvatarTransitioning = false;
 
-  // Clear existing content
-  character.innerHTML = '';
-  character.textContent = '';
+async function updateAvatarState(state: string) {
+  if (!character || isAvatarTransitioning || state === currentAvatarState) return;
+  isAvatarTransitioning = true;
 
-  if (avatarName === 'Custom') {
-    // Will be handled by set-custom-avatar
-    return;
+  try {
+    const dataUrl = await ipcRenderer.invoke('get-tasky-avatar-data-url', state);
+    if (!dataUrl) {
+      isAvatarTransitioning = false;
+      return;
+    }
+
+    const currentImg = character.querySelector('img.current') as HTMLImageElement;
+    const nextImg = document.createElement('img');
+    nextImg.src = dataUrl;
+    nextImg.className = 'next';
+    nextImg.style.position = 'absolute';
+    nextImg.style.top = '0';
+    nextImg.style.left = '0';
+    nextImg.style.width = '80px';
+    nextImg.style.height = '80px';
+    nextImg.style.opacity = '0';
+    nextImg.style.transition = 'opacity 0.3s ease-in-out';
+    nextImg.draggable = false;
+
+    character.appendChild(nextImg);
+
+    // Force reflow
+    nextImg.offsetHeight;
+
+    // Transition
+    nextImg.style.opacity = '1';
+    if (currentImg) {
+      currentImg.style.transition = 'opacity 0.3s ease-in-out';
+      currentImg.style.opacity = '0';
+    }
+
+    setTimeout(() => {
+      if (currentImg) character.removeChild(currentImg);
+      nextImg.className = 'current';
+      currentAvatarState = state;
+      isAvatarTransitioning = false;
+    }, 350);
+
+  } catch (e) {
+    console.warn('Failed to transition avatar state:', e);
+    isAvatarTransitioning = false;
   }
+}
 
-  if (avatarName === 'Tasky') {
-    // Load the proper Tasky image
-    ipcRenderer.invoke('get-tasky-avatar-data-url')
-      .then((dataUrl: string) => {
-        if (dataUrl) {
-          const img = document.createElement('img');
-          img.src = dataUrl;
-          img.alt = 'Tasky';
-          img.style.width = '80px';
-          img.style.height = '80px';
-          img.draggable = false;
-          character.appendChild(img);
-          character.style.opacity = '1';
-        } else {
-          // Fallback only if image loading fails
-          character.textContent = '📋';
-          character.style.opacity = '1';
-        }
-      })
-      .catch((e: any) => {
-        console.warn('Failed to load Tasky avatar:', e);
-        character.textContent = '📋';
-        character.style.opacity = '1';
-      });
-  } else {
-    // Handle other built-in avatars as emojis (these are intentional)
-    const avatarMap: Record<string, string> = {
-      'Robot': '🤖',
-      'Cat': '🐱',
-      'Dog': '🐶',
-      'Bear': '🐻',
-      'Panda': '🐼'
-    };
-
-    const emoji = avatarMap[avatarName] || '📋';
-    character.textContent = emoji;
-    character.style.opacity = '1';
-  }
+ipcRenderer.on('tasky-set-state', (event: any, state: string) => {
+  updateAvatarState(state);
 });
 
-ipcRenderer.on('tasky-set-custom-avatar', (event: any, dataUrl: string) => {
-  if (!character) return;
-
-
-  // Clear existing content
-  character.innerHTML = '';
-  character.textContent = '';
-
-  const img = document.createElement('img');
-  img.src = dataUrl;
-  img.alt = 'Custom Avatar';
-  img.style.width = '80px';
-  img.style.height = '80px';
-  img.draggable = false;
-  character.appendChild(img);
-  character.style.opacity = '1';
+ipcRenderer.on('tasky-change-avatar', (event: any, avatarName: string) => {
+  // Map avatar name to state if it's Tasky, otherwise ignore (since we only support Tasky states now)
+  if (avatarName === 'Tasky') {
+    updateAvatarState('idle');
+  }
 });
 
 ipcRenderer.on('tasky-set-bubble-side', (event: any, side: 'left' | 'right') => {

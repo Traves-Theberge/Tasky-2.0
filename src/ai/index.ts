@@ -49,16 +49,22 @@ export class AIService {
     }
 
     console.log(`[AIService] Streaming with ${this.config.provider} model: ${this.config.model}`);
+    console.log(`[AIService] Messages count: ${messages.length}, Tools: ${!!tools}`);
 
-    const result = await streamText(streamOptions);
-
-    return {
-      textStream: result.textStream,
-      fullStream: result.fullStream,
-      finishReason: result.finishReason,
-      usage: result.usage,
-      providerMetadata: result.providerMetadata
-    };
+    try {
+      const result = await streamText(streamOptions);
+      console.log(`[AIService] streamText call successful`);
+      return {
+        textStream: result.textStream,
+        fullStream: result.fullStream,
+        finishReason: result.finishReason,
+        usage: result.usage,
+        providerMetadata: result.providerMetadata
+      };
+    } catch (error) {
+      console.error(`[AIService] streamText call failed:`, error);
+      throw error;
+    }
   }
 
   async generateText(

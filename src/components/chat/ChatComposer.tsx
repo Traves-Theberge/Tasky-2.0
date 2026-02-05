@@ -30,14 +30,14 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     const el = e.target as HTMLTextAreaElement;
     el.style.height = 'auto';
     const lineHeight = 24;
-    
+
     // Calculate max height based on available space in the app window
     // Ensure textarea doesn't grow beyond what's visible in the app
     const windowHeight = window.innerHeight;
     const composerRect = el.closest('.relative')?.getBoundingClientRect();
     const availableHeight = composerRect ? windowHeight - composerRect.top - 100 : 120; // 100px buffer for UI elements
     const maxHeight = Math.min(lineHeight * 5, availableHeight); // Max 5 lines or available space
-    
+
     el.style.height = Math.min(el.scrollHeight, maxHeight) + 'px';
   };
 
@@ -56,7 +56,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
     const currentInput = input;
     const newInput = currentInput ? `${currentInput}\n\n${template}` : template;
     setInput(newInput);
-    
+
     // Focus textarea after insertion
     setTimeout(() => {
       textareaRef.current?.focus();
@@ -88,11 +88,11 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
         className={`
           relative flex items-end gap-2 p-2 
           backdrop-blur-sm rounded-3xl 
-          border shadow-sm 
+          border
           transition-all duration-300
-          ${isFocused 
-            ? 'border-border/80' 
-            : 'border-border/50 hover:border-border/70'
+          ${isFocused
+            ? 'border-primary/50 shadow-lg shadow-primary/10'
+            : 'border-border/50 hover:border-border/70 shadow-sm'
           }
         `}
         style={{
@@ -115,7 +115,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
           onInput={handleInput}
           onFocus={() => setIsFocused(true)}
           onBlur={() => setIsFocused(false)}
-          placeholder="Ask Tasky or run tools…"
+          placeholder="Message Tasky…"
           rows={1}
           disabled={disabled || busy}
           className="
@@ -137,7 +137,7 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
             [&::-webkit-scrollbar-thumb:hover]:bg-muted-foreground/30
             [&::-webkit-scrollbar-thumb:active]:bg-muted-foreground/40
           "
-          style={{ 
+          style={{
             minHeight: 48,
             maxHeight: 120,
             scrollbarWidth: 'thin',
@@ -182,8 +182,8 @@ export const ChatComposer: React.FC<ChatComposerProps> = ({
                   relative flex items-center justify-center
                   w-8 h-8 rounded-2xl
                   transition-all duration-200
-                  ${input.trim() 
-                    ? 'bg-primary text-primary-foreground hover:bg-primary/90 shadow-md hover:shadow-lg' 
+                  ${input.trim()
+                    ? 'bg-primary text-primary-foreground hover:bg-primary/90 shadow-md hover:shadow-lg'
                     : 'bg-muted/50 text-muted-foreground cursor-not-allowed'
                   }
                   disabled:opacity-50 disabled:cursor-not-allowed

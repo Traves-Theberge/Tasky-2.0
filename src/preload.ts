@@ -27,13 +27,10 @@ const electronAPI: ElectronAPI = {
   // Assistant controls
   showAssistant: (message) => ipcRenderer.send('show-assistant', message),
   hideAssistant: () => ipcRenderer.send('hide-assistant'),
-  changeAvatar: (avatar) => ipcRenderer.send('change-avatar', avatar),
 
-  selectAvatarFile: () => ipcRenderer.invoke('select-avatar-file'),
-  getAvatarDataUrl: (filePath) => ipcRenderer.invoke('get-avatar-data-url', filePath),
-
-  // IPC invoke method for general purpose calls
+  // IPC invoke/send methods for general purpose calls
   invoke: (channel, ...args) => ipcRenderer.invoke(channel, ...args),
+  send: (channel, ...args) => ipcRenderer.send(channel, ...args),
 
   // Task management methods
   createTask: (task) => ipcRenderer.invoke('task:create', task),

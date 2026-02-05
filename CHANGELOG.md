@@ -25,6 +25,7 @@ All notable changes to this project will be documented in this file.
 - **Assistant Window Resizing**: Fixed and cleaned up the Assistant window sizing logic, setting it to a compact 115x110px.
 - **OpenRouter Integration**: Switched to the official `@openrouter/ai-sdk-provider` to resolve chat interface communication issues.
 - **MCP Tool Optimization**: Purged stale reminder-related tools and cleaned up the tool dispatcher and system prompt.
+- **UI Refinement**: Fixed the width of the timezone selection container and refined the `SettingItem` layout for better alignment.
 - **Documentation**: Cleaned up duplication and stale information in `README.md`.
 
 ### 🎨 UI/UX

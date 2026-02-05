@@ -5,17 +5,12 @@ export interface Settings {
   enableAssistant: boolean;
   autoStart: boolean;
 
-  selectedAvatar: string;
   darkMode: boolean;
   enableAnimation: boolean;
   timeFormat: '12h' | '24h';
   timezone?: string;
   enableDragging: boolean;
   assistantLayer: 'above' | 'below';
-
-
-  customAvatarPath: string;
-  customAvatars: CustomAvatar[];
 
   // Task management settings
   enableTasks: boolean;
@@ -49,22 +44,7 @@ export interface Settings {
   };
 }
 
-export interface CustomAvatar {
-  name: string;
-  label: string;
-  description: string;
-  type: 'custom';
-  filePath: string;
-}
 
-export interface DefaultAvatar {
-  name: string;
-  label: string;
-  description: string;
-  type: 'default';
-}
-
-export type Avatar = DefaultAvatar | CustomAvatar;
 
 export interface ElectronAPI {
 
@@ -83,12 +63,8 @@ export interface ElectronAPI {
   // Assistant controls
   showAssistant: (message: string) => void;
   hideAssistant: () => void;
-  changeAvatar: (avatar: string) => void;
-
-  selectAvatarFile: () => Promise<string>;
-  getAvatarDataUrl: (filePath: string) => Promise<string>;
-
-  // IPC invoke method for general purpose calls
+  // General purpose message sending
+  send: (channel: string, ...args: any[]) => void;
   invoke: (channel: string, ...args: any[]) => Promise<any>;
 
   // Task management methods

@@ -14,7 +14,7 @@ import { GoogleAIProvider, GOOGLE_AI_MODELS } from '../ai/providers';
 import { Checkbox } from '../components/ui/checkbox';
 import CustomSwitch from '../components/ui/CustomSwitch';
 import { Settings, Smile, X, Plus, Edit2, Edit3, Trash2, Minus, Paperclip, CheckSquare, Upload } from 'lucide-react';
-import type { Settings as AppSettings, CustomAvatar, DefaultAvatar } from '../types';
+import type { Settings as AppSettings } from '../types';
 import type { TaskyTask, TaskyTaskSchema } from '../types/task';
 import { TasksTab } from '../components/tasks/TasksTab';
 import { ApplicationsTab } from '../components/apps/ApplicationsTab';
@@ -57,10 +57,7 @@ interface SettingsTabProps {
   settings: AppSettings;
   onSettingChange: (key: keyof AppSettings, value: any) => void;
 }
-interface AvatarTabProps {
-  selectedAvatar: string;
-  onAvatarChange: (avatarName: string) => void;
-}
+
 
 
 
@@ -320,12 +317,12 @@ const SettingsTab: React.FC<SettingsTabProps> = ({ settings, onSettingChange }) 
                 <SettingItem
                   icon="🌍"
                   title="Timezone"
-                  description="Set the timezone used for reminders"
+                  description="Set your local timezone"
                   type="select"
                   value={settings.timezone || getSystemTimezone()}
                   options={getAllTimezones().map(tz => ({ value: tz, label: tz }))}
                   onChange={(tz) => onSettingChange('timezone', tz)}
-                  controlClassName="max-w-[240px]"
+                  controlClassName="max-w-[180px]"
                 />
               </div>
             </SettingSection>
@@ -513,308 +510,7 @@ const SettingsTab: React.FC<SettingsTabProps> = ({ settings, onSettingChange }) 
 };
 
 // Avatar Tab Component
-const AvatarTab: React.FC<AvatarTabProps> = ({ selectedAvatar, onAvatarChange }) => {
-  const [customAvatars, setCustomAvatars] = useState<CustomAvatar[]>([]);
-  const [avatarDataUrls, setAvatarDataUrls] = useState<Record<string, string>>({});
 
-  const defaultAvatars: DefaultAvatar[] = [
-    { name: 'Tasky', label: '🎯 Tasky', description: 'Your intelligent task assistant', type: 'default' }
-  ];
-
-  // Load custom avatars on component mount
-  useEffect(() => {
-    loadCustomAvatars();
-  }, []);
-
-  const loadCustomAvatars = async () => {
-    try {
-      const savedCustomAvatars = await window.electronAPI.getSetting('customAvatars');
-      console.log('📋 Loaded custom avatars from storage:', savedCustomAvatars);
-
-      if (savedCustomAvatars && Array.isArray(savedCustomAvatars)) {
-        // Clean up old descriptions and ensure consistent format
-        const cleanedAvatars: CustomAvatar[] = savedCustomAvatars.map(avatar => ({
-          ...avatar,
-          type: 'custom' as const,
-          description: avatar.description === 'Custom uploaded image' ? '' : (avatar.description || '')
-        }));
-        setCustomAvatars(cleanedAvatars);
-
-        // Load data URLs for all custom avatars
-        const dataUrlPromises = cleanedAvatars.map(async (avatar) => {
-          if (avatar.filePath) {
-            console.log('🖼️ Loading avatar data URL for:', avatar.name, 'from path:', avatar.filePath);
-            const dataUrl = await window.electronAPI.getAvatarDataUrl(avatar.filePath);
-            console.log('📸 Got data URL for', avatar.name, ':', dataUrl ? 'SUCCESS' : 'FAILED');
-            return { name: avatar.name, dataUrl };
-          }
-          return { name: avatar.name, dataUrl: null };
-        });
-
-        const dataUrlResults = await Promise.all(dataUrlPromises);
-        const newDataUrls: Record<string, string> = {};
-        dataUrlResults.forEach(result => {
-          if (result.dataUrl) {
-            newDataUrls[result.name] = result.dataUrl;
-          }
-        });
-        console.log('🎯 Final avatar data URLs:', newDataUrls);
-        setAvatarDataUrls(newDataUrls);
-
-        // Save the cleaned version back to storage
-        if (JSON.stringify(cleanedAvatars) !== JSON.stringify(savedCustomAvatars)) {
-          window.electronAPI.setSetting('customAvatars', cleanedAvatars);
-        }
-      }
-    } catch (error) {
-      console.error('Failed to load custom avatars:', error);
-    }
-  };
-
-  const handleCustomAvatarUpload = async () => {
-    try {
-      const filePath = await window.electronAPI.selectAvatarFile();
-      if (filePath) {
-        // Create a unique name for the custom avatar
-        const fileName = filePath.split('/').pop()?.split('\\').pop();
-        const cleanName = fileName ? fileName.split('.')[0] : 'custom'; // Remove file extension
-        const avatarName = `custom_${Date.now()}`;
-        const newCustomAvatar: CustomAvatar = {
-          name: avatarName,
-          label: cleanName, // Just the clean filename without emoji or extension
-          description: '', // Remove the "Custom uploaded image" text
-          type: 'custom',
-          filePath: filePath
-        };
-
-        const updatedCustomAvatars = [...customAvatars, newCustomAvatar];
-        setCustomAvatars(updatedCustomAvatars);
-
-        // Load data URL for the new avatar
-        const dataUrl = await window.electronAPI.getAvatarDataUrl(filePath);
-        if (dataUrl) {
-          setAvatarDataUrls(prev => ({
-            ...prev,
-            [avatarName]: dataUrl
-          }));
-        }
-
-        // Save custom avatars list
-        window.electronAPI.setSetting('customAvatars', updatedCustomAvatars);
-
-        // Set as selected avatar
-        onAvatarChange(avatarName);
-        window.electronAPI.setSetting('customAvatarPath', filePath);
-      }
-    } catch (error) {
-      console.error('Failed to upload custom avatar:', error);
-    }
-  };
-
-  const handleDeleteCustomAvatar = async (avatarName: string) => {
-    const updatedCustomAvatars = customAvatars.filter(avatar => avatar.name !== avatarName);
-    setCustomAvatars(updatedCustomAvatars);
-
-    // Save updated list
-    window.electronAPI.setSetting('customAvatars', updatedCustomAvatars);
-
-    // If the deleted avatar was selected, switch to Tasky
-    if (selectedAvatar === avatarName) {
-      onAvatarChange('Tasky');
-    }
-  };
-
-  // Combine default and custom avatars
-  const allAvatars = [...defaultAvatars, ...customAvatars];
-
-  return (
-    <div className="space-y-8 h-full">
-      <div className="h-full flex flex-col p-1">
-        <Card className="flex-1 bg-card border-border/30 shadow-2xl card rounded-3xl backdrop-blur-sm">
-          <CardContent className="p-6">
-            <div className="space-y-8">
-              {/* Default Avatar */}
-              <div>
-                <h3 className="text-lg font-semibold text-foreground mb-4">
-                  Default Avatar
-                </h3>
-                <div className="grid grid-cols-2 gap-4">
-                  {defaultAvatars.map((avatar, index) => (
-                    <motion.div
-                      key={avatar.name}
-                      initial={{ opacity: 0, scale: 0.9 }}
-                      animate={{ opacity: 1, scale: 1 }}
-                      transition={{ delay: index * 0.03 }}
-                    >
-                      <Card
-                        className={`group cursor-pointer transition-all duration-300 hover:shadow-xl hover:-translate-y-1 hover:scale-[1.02] relative overflow-hidden rounded-2xl ${selectedAvatar === avatar.name
-                          ? 'ring-2 ring-primary/50 bg-primary/5 border-primary/30 shadow-lg'
-                          : 'bg-card hover:bg-secondary/10 border-border/30 shadow-md'
-                          }`}
-                        onClick={() => onAvatarChange(avatar.name)}
-                      >
-                        <CardContent className="flex flex-col items-center text-center p-4 relative h-36">
-                          <div className={`relative text-3xl mb-2 transition-transform duration-300 ${selectedAvatar === avatar.name ? 'scale-110' : 'group-hover:scale-105'
-                            }`}>
-                            {avatar.name === 'Tasky' ? (
-                              <TaskyAvatarImage />
-                            ) : (
-                              avatar.label.split(' ')[0]
-                            )}
-                            {selectedAvatar === avatar.name && (
-                              <motion.div
-                                className="absolute -top-1 -right-1 w-4 h-4 bg-primary rounded-full flex items-center justify-center text-primary-foreground text-xs font-bold shadow-lg"
-                                initial={{ scale: 0 }}
-                                animate={{ scale: 1 }}
-                                transition={{ type: "spring", duration: 0.3 }}
-                              >
-                                ✓
-                              </motion.div>
-                            )}
-                          </div>
-                          <div className="font-medium text-sm mb-1 text-foreground">
-                            {avatar.label.split(' ').slice(1).join(' ')}
-                          </div>
-                          <div className="text-xs text-muted-foreground leading-relaxed text-center px-1 max-w-full">
-                            {avatar.description}
-                          </div>
-                        </CardContent>
-                      </Card>
-                    </motion.div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Custom Avatars */}
-              <div>
-                <div className="mb-4">
-                  <h3 className="text-lg font-semibold text-foreground">
-                    Custom Avatars
-                  </h3>
-                </div>
-
-                {customAvatars.length === 0 ? (
-                  <div className="py-4">
-                    <Button
-                      onClick={handleCustomAvatarUpload}
-                      className="text-button-foreground hover:opacity-90 shadow-xl hover:shadow-2xl transition-all duration-300 hover:scale-[1.02] rounded-2xl px-4 py-2 text-sm font-semibold"
-                      style={{
-                        backgroundColor: `hsl(var(--button))`,
-                        color: `hsl(var(--button-foreground))`
-                      }}
-                    >
-                      Upload Avatar
-                    </Button>
-                  </div>
-                ) : (
-                  <div className="space-y-4">
-                    <div className="flex justify-end mb-4">
-                      <Button
-                        onClick={handleCustomAvatarUpload}
-                        className="bg-primary text-primary-foreground hover:bg-primary/90 shadow-xl hover:shadow-2xl transition-all duration-300 hover:scale-[1.02] rounded-2xl px-4 py-2 text-sm font-semibold"
-                        style={{
-                          backgroundColor: `hsl(var(--primary))`,
-                          color: `hsl(var(--primary-foreground))`
-                        }}
-                      >
-                        <Plus size={14} className="mr-2" />
-                        Add More
-                      </Button>
-                    </div>
-                    <div className="grid grid-cols-2 gap-4">
-                      {customAvatars.map((avatar, index) => (
-                        <motion.div
-                          key={avatar.name}
-                          initial={{ opacity: 0, scale: 0.9 }}
-                          animate={{ opacity: 1, scale: 1 }}
-                          transition={{ delay: index * 0.03 }}
-                        >
-                          <Card
-                            className={`group cursor-pointer transition-all duration-300 hover:shadow-xl hover:-translate-y-1 hover:scale-[1.02] relative overflow-hidden rounded-2xl ${selectedAvatar === avatar.name
-                              ? 'ring-2 ring-primary/50 bg-primary/5 border-primary/30 shadow-lg'
-                              : 'bg-card hover:bg-secondary/10 border-border/30 shadow-md'
-                              }`}
-                            onClick={async () => {
-                              console.log('Selecting custom avatar:', avatar.name, 'with path:', avatar.filePath);
-                              // Set the custom avatar path FIRST
-                              await window.electronAPI.setSetting('customAvatarPath', avatar.filePath);
-                              // Then change the avatar
-                              onAvatarChange(avatar.name);
-                            }}
-                          >
-                            <CardContent className="flex flex-col items-center text-center p-4 relative h-36">
-                              {/* Delete button */}
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  handleDeleteCustomAvatar(avatar.name);
-                                }}
-                                className="absolute top-1 right-1 w-5 h-5 bg-red-500 hover:bg-red-600 text-white rounded-full flex items-center justify-center opacity-0 group-hover:opacity-100 transition-all duration-200 shadow-sm hover:shadow-md"
-                                title="Delete custom avatar"
-                              >
-                                <X size={10} />
-                              </button>
-
-                              <div className={`relative text-3xl mb-2 transition-transform duration-300 ${selectedAvatar === avatar.name ? 'scale-110' : 'group-hover:scale-105'
-                                }`}>
-                                {avatarDataUrls[avatar.name] ? (
-                                  <img
-                                    src={avatarDataUrls[avatar.name]}
-                                    alt={avatar.label}
-                                    className="w-12 h-12 object-cover rounded-lg"
-                                    onLoad={() => {
-                                      console.log('✅ Custom avatar preview loaded successfully:', avatar.filePath);
-                                    }}
-                                    onError={(e) => {
-                                      console.error('❌ Custom avatar failed to load, trying file path directly:', avatar.filePath);
-                                      // Try loading directly from file path
-                                      (e.target as HTMLImageElement).src = `file:///${avatar.filePath.replace(/\\/g, '/')}`;
-                                    }}
-                                  />
-                                ) : (
-                                  <div className="text-2xl font-bold text-foreground">
-                                    {avatar.label}
-                                  </div>
-                                )}
-                                {selectedAvatar === avatar.name && (
-                                  <motion.div
-                                    className="absolute -top-1 -right-1 w-4 h-4 bg-primary rounded-full flex items-center justify-center text-primary-foreground text-xs font-bold shadow-lg"
-                                    initial={{ scale: 0 }}
-                                    animate={{ scale: 1 }}
-                                    transition={{ type: "spring", duration: 0.3 }}
-                                  >
-                                    ✓
-                                  </motion.div>
-                                )}
-                              </div>
-                              <div className="font-medium text-sm mb-1 text-foreground truncate w-full">
-                                {avatar.label}
-                              </div>
-                              {avatar.description && avatar.description !== 'Custom uploaded image' && (
-                                <div className="text-xs text-muted-foreground leading-relaxed text-center px-1 max-w-full">
-                                  {avatar.description}
-                                </div>
-                              )}
-                            </CardContent>
-                          </Card>
-                        </motion.div>
-                      ))}
-                    </div>
-                    <div className="text-center mt-6">
-                      <p className="text-xs text-muted-foreground/70">
-                        JPG, PNG, GIF, BMP, WebP • 128x128px+
-                      </p>
-                    </div>
-                  </div>
-                )}
-              </div>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-    </div>
-  );
-};
 
 
 
@@ -830,7 +526,7 @@ const App: React.FC = () => {
   const [settings, setSettings] = useState<Partial<AppSettings>>({
     enableAssistant: true,
     autoStart: false,
-    selectedAvatar: 'Tasky',
+
     enableAnimation: true,
     timeFormat: '24h', // '12h' or '24h'
     enableDragging: true, // false = click-through, true = draggable
@@ -902,7 +598,7 @@ const App: React.FC = () => {
     try {
       const enableAssistant = await window.electronAPI.getSetting('enableAssistant');
       const autoStart = await window.electronAPI.getSetting('autoStart');
-      const selectedAvatar = await window.electronAPI.getSetting('selectedAvatar');
+
       const timeFormat = await window.electronAPI.getSetting('timeFormat');
       const timezone = await window.electronAPI.getSetting('timezone');
       const enableDragging = await window.electronAPI.getSetting('enableDragging');
@@ -926,7 +622,7 @@ const App: React.FC = () => {
       setSettings({
         enableAssistant: enableAssistant !== undefined ? enableAssistant : true,
         autoStart: autoStart !== undefined ? autoStart : false,
-        selectedAvatar: selectedAvatar !== undefined ? selectedAvatar : 'Tasky',
+
         enableAnimation: enableAnimationSetting !== undefined ? enableAnimationSetting : true,
         timeFormat: timeFormat === '24' ? '24h' : timeFormat === '12' ? '12h' : (timeFormat || '24h'),
         timezone: timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -1190,24 +886,7 @@ const App: React.FC = () => {
     }
   };
 
-  const handleAvatarChange = async (avatar: string) => {
-    const newSettings = { ...settings, selectedAvatar: avatar };
-    setSettings(newSettings);
-    window.electronAPI.setSetting('selectedAvatar', avatar);
 
-    // If it's a custom avatar, get the file path
-    if (avatar.startsWith('custom_')) {
-      const customAvatars = await window.electronAPI.getSetting('customAvatars');
-      if (customAvatars && Array.isArray(customAvatars)) {
-        const customAvatar = customAvatars.find(a => a.name === avatar);
-        if (customAvatar) {
-          window.electronAPI.setSetting('customAvatarPath', customAvatar.filePath);
-        }
-      }
-    }
-
-    window.electronAPI.changeAvatar(avatar);
-  };
 
   const handleCloseApp = () => {
     window.electronAPI.closeWindow();
@@ -1237,7 +916,6 @@ const App: React.FC = () => {
 
   const tabs = [
     { id: 'applications', label: 'Applications', icon: CheckSquare },
-    { id: 'avatar', label: 'Avatar', icon: Smile },
     { id: 'settings', label: 'Settings', icon: Settings }
   ];
 
@@ -1364,21 +1042,7 @@ const App: React.FC = () => {
                 </motion.div>
               )}
 
-              {activeTab === 'avatar' && (
-                <motion.div
-                  key="avatar"
-                  initial={{ opacity: 0, y: 10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: -10 }}
-                  transition={{ duration: 0.2 }}
-                  className="h-full"
-                >
-                  <AvatarTab
-                    selectedAvatar={settings.selectedAvatar || 'Tasky'}
-                    onAvatarChange={handleAvatarChange}
-                  />
-                </motion.div>
-              )}
+
             </AnimatePresence>
           </div>
         </main>

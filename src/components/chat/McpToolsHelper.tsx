@@ -1,13 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  Wrench, 
-  Plus, 
-  List, 
-  Edit3, 
-  Trash2, 
-  Play, 
-  Clock, 
+import {
+  Wrench,
+  Plus,
+  List,
+  Edit3,
+  Trash2,
+  Play,
+  Clock,
   Bell,
   ChevronDown,
   Info,
@@ -97,64 +97,6 @@ const MCP_TOOLS: McpTool[] = [
       'Start task title "prepare presentation"'
     ]
   },
-  // Reminder Tools
-  {
-    name: 'tasky_create_reminder',
-    description: 'Create a new reminder',
-    icon: Bell,
-    category: 'reminders',
-    template: `Create reminder "{{message}}" at {{time}} on {{days}} with enabled {{enabled}} and oneTime {{oneTime}}`,
-    helpText: 'Creates a new recurring or one-time reminder with message, time, specific days of the week, enabled status, and one-time option. Supports relative times like "in 5 minutes".',
-    examples: [
-      'Create reminder "Stand-up meeting" at 09:00 on Monday, Wednesday, Friday with enabled true',
-      'Create reminder "Take medication" at 20:00 on Monday, Tuesday, Wednesday, Thursday, Friday, Saturday, Sunday',
-      'Create reminder "Water plants" at 18:00 on Sunday with enabled true',
-      'Create reminder "Take a break" at "in 25 minutes" on [] with oneTime true',
-      'Create reminder "Check emails" at 09:00 on Monday, Tuesday, Wednesday, Thursday, Friday with enabled true and oneTime false'
-    ]
-  },
-  {
-    name: 'tasky_list_reminders',
-    description: 'List existing reminders',
-    icon: Clock,
-    category: 'reminders',
-    template: `List reminders with enabled {{enabled}}`,
-    helpText: 'Lists all reminders with optional filtering by enabled status. Provides comprehensive reminder visibility with schedule details.',
-    examples: [
-      'List all reminders',
-      'List reminders with enabled true',
-      'List reminders with enabled false',
-      'Show active reminders',
-      'Show disabled reminders'
-    ]
-  },
-  {
-    name: 'tasky_update_reminder',
-    description: 'Update a reminder',
-    icon: Edit3,
-    category: 'reminders',
-    template: `Update reminder {{id}} with message "{{message}}" time {{time}} days {{days}} enabled {{enabled}}`,
-    helpText: 'Updates an existing reminder with new message, time, schedule days, or enabled status. Supports partial updates - only specified fields are modified.',
-    examples: [
-      'Update reminder "reminder_123" with time "10:00"',
-      'Update reminder "reminder_456" with enabled false',
-      'Update reminder "reminder_789" with message "New reminder text" days ["monday", "friday"]',
-      'Update reminder "reminder_abc" with time "14:30" enabled true'
-    ]
-  },
-  {
-    name: 'tasky_delete_reminder',
-    description: 'Delete a reminder',
-    icon: Trash2,
-    category: 'reminders',
-    template: `Delete reminder {{id}}`,
-    helpText: 'Permanently deletes a reminder by ID, removing all associated schedule data and references. This is a destructive operation that cannot be undone.',
-    examples: [
-      'Delete reminder "reminder_123"',
-      'Delete reminder "old_meeting_456"',
-      'Remove reminder "reminder_abc"'
-    ]
-  }
 ];
 
 interface McpToolsHelperProps {
@@ -171,18 +113,18 @@ export const McpToolsHelper: React.FC<McpToolsHelperProps> = ({
   triggerRef
 }) => {
   const [selectedTool, setSelectedTool] = useState<McpTool | null>(null);
-  const [activeCategory, setActiveCategory] = useState<'all' | 'tasks' | 'reminders'>('all');
+  const [activeCategory, setActiveCategory] = useState<'all' | 'tasks'>('all');
   const dropdownRef = useRef<HTMLDivElement>(null);
 
-  const filteredTools = activeCategory === 'all' 
-    ? MCP_TOOLS 
+  const filteredTools = activeCategory === 'all'
+    ? MCP_TOOLS
     : MCP_TOOLS.filter(tool => tool.category === activeCategory);
 
   // Close on outside click
   useEffect(() => {
     const handleClickOutside = (event: MouseEvent) => {
       if (
-        dropdownRef.current && 
+        dropdownRef.current &&
         !dropdownRef.current.contains(event.target as Node) &&
         triggerRef.current &&
         !triggerRef.current.contains(event.target as Node)
@@ -253,18 +195,17 @@ export const McpToolsHelper: React.FC<McpToolsHelperProps> = ({
                   <X className="w-3 h-3 text-muted-foreground" />
                 </button>
               </div>
-              
+
               {/* Category Filter */}
               <div className="flex gap-1 mt-2">
-                {(['all', 'tasks', 'reminders'] as const).map((category) => (
+                {(['all', 'tasks'] as const).map((category) => (
                   <button
                     key={category}
                     onClick={() => setActiveCategory(category)}
-                    className={`px-2 py-1 text-xs rounded-md transition-colors ${
-                      activeCategory === category
+                    className={`px-2 py-1 text-xs rounded-md transition-colors ${activeCategory === category
                         ? 'bg-primary text-primary-foreground'
                         : 'bg-muted/50 text-muted-foreground hover:bg-muted'
-                    }`}
+                      }`}
                   >
                     {category === 'all' ? 'All' : category.charAt(0).toUpperCase() + category.slice(1)}
                   </button>
@@ -284,9 +225,8 @@ export const McpToolsHelper: React.FC<McpToolsHelperProps> = ({
                   >
                     <div className="flex items-center justify-between">
                       <div className="flex items-center gap-2 flex-1">
-                        <Icon className={`w-4 h-4 ${
-                          tool.category === 'tasks' ? 'text-blue-500' : 'text-orange-500'
-                        }`} />
+                        <Icon className={`w-4 h-4 ${tool.category === 'tasks' ? 'text-blue-500' : 'text-orange-500'
+                          }`} />
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-medium text-foreground truncate">
                             {tool.description}
@@ -307,7 +247,7 @@ export const McpToolsHelper: React.FC<McpToolsHelperProps> = ({
                 );
               })}
             </div>
-            
+
             {filteredTools.length === 0 && (
               <div className="p-4 text-center text-muted-foreground text-sm">
                 No tools found for this category
@@ -338,9 +278,8 @@ export const McpToolsHelper: React.FC<McpToolsHelperProps> = ({
               <div className="p-4 border-b border-border">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
-                    <selectedTool.icon className={`w-5 h-5 ${
-                      selectedTool.category === 'tasks' ? 'text-blue-500' : 'text-orange-500'
-                    }`} />
+                    <selectedTool.icon className={`w-5 h-5 ${selectedTool.category === 'tasks' ? 'text-blue-500' : 'text-orange-500'
+                      }`} />
                     <h3 className="font-semibold text-foreground">
                       {selectedTool.description}
                     </h3>

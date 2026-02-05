@@ -41,7 +41,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
               const firstUserMessage = Array.isArray(messages)
                 ? messages.find((m: any) => m.role === 'user')?.content || 'New chat'
                 : 'New chat';
-              
+
               return {
                 id: chat.id,
                 title: chat.title || 'Chat',
@@ -74,7 +74,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
   // Get available models for the current provider
   const getAvailableModels = (provider: string) => {
     const normalizedProvider = provider.toLowerCase();
-    
+
     if (normalizedProvider === 'google') {
       return GOOGLE_AI_MODELS.map(model => ({
         value: model,
@@ -84,7 +84,22 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
           .replace(/\b\w/g, l => l.toUpperCase())
       }));
     }
-    
+
+    // OpenRouter models
+    if (normalizedProvider === 'openrouter') {
+      return [
+        { value: 'google/gemini-2.5-flash-preview', label: 'Gemini 2.5 Flash' },
+        { value: 'google/gemini-2.5-pro-preview', label: 'Gemini 2.5 Pro' },
+        { value: 'anthropic/claude-sonnet-4', label: 'Claude Sonnet 4' },
+        { value: 'anthropic/claude-3.5-sonnet', label: 'Claude 3.5 Sonnet' },
+        { value: 'openai/gpt-4o', label: 'GPT-4o' },
+        { value: 'openai/gpt-4o-mini', label: 'GPT-4o Mini' },
+        { value: 'meta-llama/llama-3.3-70b-instruct', label: 'Llama 3.3 70B' },
+        { value: 'deepseek/deepseek-chat-v3-0324', label: 'DeepSeek V3' },
+        { value: 'qwen/qwen-2.5-72b-instruct', label: 'Qwen 2.5 72B' },
+      ];
+    }
+
     // For LM Studio providers, provide common models
     return [
       { value: 'llama-3.3-70b-instruct', label: 'Llama 3.3 70B Instruct' },
@@ -96,6 +111,7 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
       { value: 'custom-model', label: 'Your Model' },
     ];
   };
+
 
   // Modal handles its own click-outside behavior, so no need for manual handling
 
@@ -182,13 +198,13 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
                       const id = await window.electronAPI.createChat('Chat');
                       await loadChatHistory();
                       onChatSwitch(id);
-                    } catch {}
+                    } catch { }
                   }}
                 >
                   + New Chat
                 </Button>
               </div>
-              
+
               <div className="space-y-3">
                 {allChats.length === 0 ? (
                   <div className="p-6 text-center text-muted-foreground text-sm">No chat history found</div>
@@ -196,11 +212,10 @@ export const ChatHeader: React.FC<ChatHeaderProps> = ({
                   allChats.map((chat) => (
                     <div
                       key={chat.id}
-                      className={`p-3 rounded-xl border transition-all duration-150 cursor-pointer ${
-                        chat.id === chatId
+                      className={`p-3 rounded-xl border transition-all duration-150 cursor-pointer ${chat.id === chatId
                           ? 'bg-primary/5 border-primary/30'
                           : 'border-border/30 hover:bg-secondary/20'
-                      }`}
+                        }`}
                       onClick={() => onChatSwitch(chat.id)}
                     >
                       <div className="flex items-start justify-between gap-2">

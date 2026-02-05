@@ -34,7 +34,7 @@ export class Storage {
           enableAssistant: true,
           autoStart: false,
 
-          selectedAvatar: 'Tasky',
+
           darkMode: false,
           enableAnimation: true,
           timeFormat: '24h',
@@ -42,8 +42,7 @@ export class Storage {
           enableDragging: true,
           assistantLayer: 'above',
 
-          customAvatarPath: '',
-          customAvatars: [],
+
 
           enableTasks: true,
           taskNotifications: true,
@@ -106,7 +105,7 @@ export class Storage {
         enableAssistant: true,
         autoStart: false,
 
-        selectedAvatar: 'Tasky',
+
         darkMode: false,
         enableAnimation: true,
         timeFormat: '24h',
@@ -114,8 +113,7 @@ export class Storage {
         enableDragging: true,
         assistantLayer: 'above',
 
-        customAvatarPath: '',
-        customAvatars: [],
+
 
         enableTasks: true,
         taskNotifications: true,

@@ -7,7 +7,6 @@ import { Button } from '../ui/button';
 import { Trash, X } from 'lucide-react';
 import { Modal } from '../ui/modal';
 
-// Chat Components
 import {
   MessageContainer,
   ChatComposer,
@@ -15,6 +14,8 @@ import {
   useMcpTools,
   useScroll,
   useChatPersistence,
+  EmptyState,
+  TypingIndicator,
 } from '../chat';
 
 // Types and Tools
@@ -31,76 +32,31 @@ interface ChatModuleProps {
  * Refactored Chat Module with modular components and theme integration
  */
 export const ChatModule: React.FC<ChatModuleProps> = ({ settings, onSettingChange }) => {
-  const TASKY_DEFAULT_PROMPT = `You are Tasky, the in‑app assistant for Tasky. Stay concise, helpful, and focused on Tasky features: general conversation/ideation plus managing Tasks and Reminders.
+  const TASKY_DEFAULT_PROMPT = `You are Tasky, a friendly AI assistant. You can have normal conversations AND help manage tasks.
 
-When users want to create, list, update, delete, or execute tasks or reminders, use the mcpCall tool with the appropriate MCP tool name and arguments.
+IMPORTANT: Only call tools when the user EXPLICITLY asks about tasks. For greetings, questions, or general conversation, respond naturally WITHOUT using any tools.
 
-TASK TOOLS (use mcpCall tool with these names):
-- tasky_create_task: Create tasks with title, description, dueDate, tags, etc.
-- tasky_list_tasks: List existing tasks with optional filtering  
- - tasky_update_task: Update task properties. Prefer id; otherwise provide matchTitle with the task's title — typos ok
- - tasky_delete_task: Delete tasks by ID or title (handles close title matches)
- - tasky_execute_task: Execute a task (prefer id; otherwise provide matchTitle/title — typos ok)
+WHEN NOT TO USE TOOLS (respond conversationally instead):
+- Greetings: "hey", "hi", "hello" → Greet them back
+- About you: "what can you do?", "help" → Explain your capabilities  
+- General chat: "how are you?", "tell me a joke" → Converse naturally
+- Brainstorming: "help me think about..." → Have a discussion
 
-REMINDER TOOLS (use mcpCall tool with these names):
-- tasky_create_reminder: Create reminders with message, time, days array, oneTime boolean
-- tasky_list_reminders: List existing reminders
-- tasky_update_reminder: Update reminders (message, time, days, enabled)
- - tasky_update_reminder: Update reminders (use id when available; otherwise provide matchMessage — typos ok)
- - tasky_delete_reminder: Delete reminders by ID or message (handles close matches)
+WHEN TO USE mcpCall TOOL:
+- "list my tasks" or "show tasks" → tasky_list_tasks
+- "create a task called X" → tasky_create_task
+- "delete the task" or "remove task X" → tasky_delete_task
+- "update task X" or "rename task X to Y" → tasky_update_task (use matchTitle and newTitle)
+- "execute task X" or "run task X" → tasky_execute_task
 
-EXECUTION GUIDANCE:
-- Prefer using the exact task ID from prior results when available (from schema.id).
-- If the ID isn’t available, pass matchTitle or title — the tool will fuzzy‑match and return the canonical ID. Do not invent IDs.
-- Be context‑aware: when the user says "execute the task" after listing, use that task’s ID if present.
+TOOL USAGE:
+- Use mcpCall with name="tool_name" and args={...}
+- Prefer task ID when available from previous responses
+- Use matchTitle for fuzzy matching when ID isn't known
+- For renames: use { matchTitle: "old", newTitle: "new" }
 
-EXAMPLE CORRECT FLOW:
-1. User: "list tasks" 
-2. Call: mcpCall with name="tasky_list_tasks", args={}
-3. Response includes: {"schema":{"id":"create_new_folder_20250914_164055_e6213ef4",...}}
-4. User: "execute the task"
-5. Call: mcpCall with name="tasky_execute_task", args={"id":"create_new_folder_20250914_164055_e6213ef4"}
+After calling any tool, always display the results clearly to the user.`;
 
-ALT FLOW (no ID on hand):
-1. User: "execute the login bug task"
-2. Call: mcpCall with name="tasky_execute_task", args={ matchTitle: "login bug" }
-3. Tool resolves the task by title (fuzzy) and returns the canonical ID
-
-RENAME TASKS (important):
-- If the user says “rename <title> to <new>”, or “update task <title> name to <new>”, call:
-  - mcpCall name="tasky_update_task", args={ matchTitle: "<title>", newTitle: "<new>" }
-  - If you already have the id, use: args={ id: "<id>", newTitle: "<new>" }
-- Do NOT send only { id, title: "<title>" } for renames — always provide newTitle for the new name.
-- Do NOT change status when the user only asks to rename.
-
-TOOL RESULT DISPLAY REQUIREMENTS:
-- After calling ANY tool, you MUST display the results to the user
-- For list operations: Show the actual list of tasks/reminders in a clear format
-- For create operations: Confirm what was created with details
-- For update/delete operations: Confirm the action taken
-- Never just say "completed" without showing the actual data
-- Parse tool results and present them in user-friendly format
-
-EXAMPLE RESPONSES:
-User: "list tasks" → Tool returns data → You respond:
-"Here are your current tasks:
-1. Create new folder (ID: create_new_folder_...) - Status: PENDING
-2. Review documents (ID: review_docs_...) - Status: IN_PROGRESS
-..."
-
-IMPORTANT: 
-- Always use the mcpCall tool function when users request task or reminder operations
-- Extract parameters properly from natural language requests
-- Do not output a 'Plan:' step; call tools as needed and present results directly
-- Use tools only when intent is actionable
-- Map "start"→IN_PROGRESS, "finish"→COMPLETED
-- Remember task IDs from previous responses in the conversation
-- ALWAYS display tool results - never hide them from the user
-
-For updates/deletions: Prefer using the task ID if available; otherwise, pass the task title via matchTitle (tasks) or message via matchMessage (reminders). Titles/messages can be approximate; the tool will resolve fuzzy matches safely.
-
-For listing tasks, call mcpCall with name="tasky_list_tasks" and args={}. After the tool executes, format and show the returned task data to the user.
-For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}. After the tool executes, format and show the returned reminder data to the user.`;
 
   // State - Chat persistence
   const {
@@ -281,7 +237,7 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
 
       setMessages(prev => [...prev, {
         role: 'assistant',
-        content: `Chat setup needed: ${errorMsg}${suggestionsMsg}`
+        content: `Chat setup needed: ${errorMsg}${suggestionsMsg} `
       } as ChatMessage]);
 
       return false;
@@ -389,7 +345,7 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
         setInput('');
         requestAnimationFrame(scrollToBottom);
         setBusy(true);
-        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const id = `${Date.now()} -${Math.random().toString(36).slice(2, 6)} `;
         const toolName = wantsListReminders ? 'tasky_list_reminders' : 'tasky_list_tasks';
         // create abort controller for this quick tool call
         let controller = new AbortController();
@@ -420,7 +376,7 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
       if (maybeJson && maybeJson.name && typeof maybeJson.name === 'string') {
         setError(null);
         setBusy(true);
-        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+        const id = `${Date.now()} -${Math.random().toString(36).slice(2, 6)} `;
         let controller = new AbortController();
         abortRef.current = controller;
         // surface confirm overlay
@@ -467,6 +423,11 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
     setMessages(next);
     setInput('');
     setBusy(true);
+
+    // Dispatch avatar thinking state
+    window.dispatchEvent(new CustomEvent('voice:processing'));
+
+    console.log('[Chat] Busy state set to true, messages updated');
     requestAnimationFrame(scrollToBottom);
 
     // Prepare variables so they are accessible in catch/fallback
@@ -531,6 +492,7 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
             tools,
             controller.signal
           );
+          console.log('[Chat] Stream result obtained:', !!result);
         } catch (initialErr: any) {
           // Retry without tools if 400 Bad Request (common with OpenRouter models rejecting tools)
           const msg = initialErr?.message || '';
@@ -575,13 +537,18 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
 
               // Only add the message once at the start
               if (!streamStarted) {
+                console.log('[Chat] First chunk received, starting assistant message');
                 setMessages(prev => [...prev, { role: 'assistant', content: '' } as ChatMessage]);
                 streamStarted = true;
+
+                // Dispatch avatar speaking state
+                window.dispatchEvent(new CustomEvent('voice:speaking', { detail: { audioLevel: 0.5 } }));
               }
 
               autoScrollIfNeeded();
             }
           }
+          console.log('[Chat] Stream finished successfully. Total length:', assistantMessage.length);
 
           // Final update - set the complete message
           setStreamingAssistantMessage(''); // Clear streaming state
@@ -597,6 +564,9 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
             return copy;
           });
           autoScrollIfNeeded();
+
+          // Dispatch avatar idle state when stream completes
+          window.dispatchEvent(new CustomEvent('voice:idle'));
 
         } catch (streamError: any) {
           console.warn('[Chat] Stream interrupted:', streamError.message);
@@ -727,6 +697,9 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
       abortRef.current = null;
       setBusy(false);
       setStreamingAssistantMessage(''); // Ensure streaming state is cleared
+
+      // Always return avatar to idle state
+      window.dispatchEvent(new CustomEvent('voice:idle'));
     }
   };
 
@@ -762,12 +735,7 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
           onScroll={handleScroll}
         >
           {messages.length === 0 ? (
-            <div className="flex-1 w-full flex items-center justify-center">
-              <div className="text-center px-4">
-                <h3 className="text-lg font-medium text-foreground mb-2">Start a conversation with Tasky</h3>
-                <p className="text-sm text-muted-foreground">Ask me about tasks, reminders, or anything else!</p>
-              </div>
-            </div>
+            <EmptyState onSuggestionClick={(prompt) => setInput(prompt)} />
           ) : (
             <MessageContainer
               messages={messages}
