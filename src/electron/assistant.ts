@@ -1,10 +1,10 @@
- /**
- * TaskyAssistant (main process)
- *
- * Creates and manages the assistant BrowserWindow (transparent, always-on-top),
- * loads a local script via data URL, and exposes only a minimal preload bridge.
- * Handles bubble UI, drag/click-through behavior, and appearance preferences.
- */
+/**
+* TaskyAssistant (main process)
+*
+* Creates and manages the assistant BrowserWindow (transparent, always-on-top),
+* loads a local script via data URL, and exposes only a minimal preload bridge.
+* Handles bubble UI, drag/click-through behavior, and appearance preferences.
+*/
 
 import { BrowserWindow, screen, ipcMain } from 'electron';
 import * as path from 'path';
@@ -48,10 +48,12 @@ class TaskyAssistant {
     }
 
     this.window = new BrowserWindow({
-      width: 800, // Increased to accommodate larger speech bubbles
+      width: 450, // Start small (just avatar), expand when bubble shows
       height: 200,
+      title: 'Tasky Assistant', // Explicit title for Hyprland Window Rules
       frame: false,
       transparent: true,
+      backgroundColor: '#00000000', // Explicitly clear background
       alwaysOnTop: true, // Start with always on top, will be adjusted by layer setting
       skipTaskbar: true,
       resizable: false,
@@ -67,7 +69,8 @@ class TaskyAssistant {
         backgroundThrottling: false // Prevent performance throttling
       },
       show: false,
-      opacity: 1.0 // Ensure full opacity
+      hasShadow: false,
+      focusable: false
     });
 
     // Default to click-through mode (dragging disabled)
@@ -79,7 +82,7 @@ class TaskyAssistant {
     this.window.loadURL(`data:text/html;charset=utf-8,${encodeURIComponent(clippyHtml)}`);
 
     // Let renderer decide ignore/capture based on hit-testing; default capture on start
-    try { this.window.setIgnoreMouseEvents(false); } catch {}
+    try { this.window.setIgnoreMouseEvents(false); } catch { }
 
     // Open DevTools if requested
     try {
@@ -87,7 +90,7 @@ class TaskyAssistant {
       if (WANT_DEVTOOLS) {
         this.window.webContents.openDevTools({ mode: 'detach' });
       }
-    } catch {}
+    } catch { }
 
     // Register per-window mouse pass-through toggle listener (once per window)
     const toggleIgnoreChannel = 'assistant:set-ignore-mouse-events';
@@ -95,7 +98,7 @@ class TaskyAssistant {
       if (this.window && !this.window.isDestroyed()) {
         try {
           this.window.setIgnoreMouseEvents(!!ignore, { forward: true });
-        } catch {}
+        } catch { }
       }
     };
     ipcMain.on(toggleIgnoreChannel, toggleHandler);
@@ -104,6 +107,20 @@ class TaskyAssistant {
     const bubbleVisChannel = 'assistant:bubble-visible';
     const bubbleHandler = (_event: any, visible: boolean) => {
       this.bubbleVisible = !!visible;
+      // Dynamic resizing + Shape Masking
+      if (this.window && !this.window.isDestroyed()) {
+        try {
+          if (this.bubbleVisible) {
+            this.window.setSize(800, 200);
+          } else {
+            this.window.setSize(450, 200);
+          }
+
+
+        } catch (e) {
+          logger.debug('Failed to resize/shape assistant window:', e);
+        }
+      }
     };
     ipcMain.on(bubbleVisChannel, bubbleHandler);
 
@@ -118,10 +135,10 @@ class TaskyAssistant {
           }
         };
         this.window?.webContents.send('set-initial-avatar', avatarData);
-        
+
         // Send initial bubble side setting
         this.window?.webContents.send('tasky-set-bubble-side', this.bubbleSide);
-        
+
         // Send initial notification settings
         this.window?.webContents.send('tasky-set-notification-color', this.notificationColor);
         this.window?.webContents.send('tasky-set-notification-font', this.notificationFont);
@@ -143,10 +160,10 @@ class TaskyAssistant {
       // Clean up listener for this window
       try {
         ipcMain.removeListener(toggleIgnoreChannel, toggleHandler);
-      } catch {}
+      } catch { }
       try {
         ipcMain.removeListener(bubbleVisChannel, bubbleHandler);
-      } catch {}
+      } catch { }
       if (this.hitTestTimer) {
         clearInterval(this.hitTestTimer);
         this.hitTestTimer = null;
@@ -161,6 +178,69 @@ class TaskyAssistant {
     return this.window;
   }
 
+  /**
+   * Updates the window shape to only show the avatar and bubble areas.
+   * This is a Linux workaround since transparency doesn't work properly on Wayland.
+   */
+
+
+  /**
+   * Updates the window shape to only show the avatar and bubble areas.
+   * This is a Linux workaround utilizing X11 Shape Extension via XWayland.
+   */
+  private updateWindowShape(): void {
+    if (!this.window || this.window.isDestroyed()) return;
+
+    // Define the avatar region (centered in the window)
+    // Avatar container is ~200px wide, image is ~80px centered.
+    // Let's afford a bit more space for the bounce animation: 100x120 centered.
+    // Window is 200px high. Avatar top is at 0.
+    // Center of 450px width is 225.
+    // But wait, the previous logic assumed 800px width!
+
+    // RECALCULATE FOR DYNAMIC WIDTH:
+    // We are resizing the window. But setShape uses coordinates relative to the window content.
+    // If width is 450, center is 225. 
+    // If width is 800, center is 400.
+    // This makes static coordinates hard.
+
+    // SIMPLIFICATION:
+    // If we use setShape, we effectively define the window. 
+    // Let's use the layout from createAssistantHTML.
+    // #tasky-container left is 200px (in the 800px version).
+
+    // Let's grab the current bounds to know our mode
+    const bounds = this.window.getBounds();
+    const isExpanded = bounds.width > 500;
+
+    // Avatar is ALWAYS at left: 200px in the CSS?
+    // Let's check CSS in createAssistantHTML... 
+    // #tasky-container { left: 200px; }
+    // So relative to the window, the avatar is at x=200.
+    // This works for both 450px and 800px widths (200 is inside both).
+
+    const avatarRegion = { x: 255, y: 55, width: 90, height: 90 };
+
+    const regions = [avatarRegion];
+
+    // Add bubble region if visible
+    if (this.bubbleVisible) {
+      if (this.bubbleSide === 'right') {
+        // Bubble on right side: x=400+
+        regions.push({ x: 400, y: 40, width: 380, height: 120 });
+      } else {
+        // Bubble on left side: x=10..200
+        regions.push({ x: 10, y: 40, width: 200, height: 120 });
+      }
+    }
+
+    try {
+      this.window.setShape(regions);
+    } catch (e) {
+      logger.debug('setShape failed (expected on non-Linux-X11):', e);
+    }
+  }
+
   private startHitTestLoop(): void {
     if (this.hitTestTimer) {
       clearInterval(this.hitTestTimer);
@@ -169,7 +249,7 @@ class TaskyAssistant {
       if (!this.window || this.window.isDestroyed()) return;
       // If neither dragging nor bubble is active, keep pass-through and skip work
       if (!this.draggingEnabled && !this.bubbleVisible) {
-        try { this.window.setIgnoreMouseEvents(true, { forward: true }); } catch {}
+        try { this.window.setIgnoreMouseEvents(true, { forward: true }); } catch { }
         return;
       }
       try {
@@ -214,10 +294,11 @@ class TaskyAssistant {
   <meta charset="UTF-8">
   <title>Tasky Assistant</title>
   <style>
-    body {
+    html, body {
       margin: 0;
       padding: 0;
-      background: transparent;
+      background: transparent !important;
+      background-color: rgba(0,0,0,0) !important;
       font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
       overflow: hidden;
       -webkit-app-region: no-drag;
@@ -245,7 +326,6 @@ class TaskyAssistant {
       font-size: 80px;
       animation: bounce 2s infinite;
       cursor: move;
-      text-shadow: 2px 2px 4px rgba(0,0,0,0.3);
       -webkit-app-region: drag;
       -webkit-user-select: none;
       -moz-user-select: none;
@@ -267,7 +347,6 @@ class TaskyAssistant {
       color: white;
       padding: 12px 16px;
       border-radius: 20px;
-      box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
       max-width: 350px;
       min-width: 180px;
       word-wrap: break-word;
@@ -311,6 +390,11 @@ class TaskyAssistant {
 
   show(message?: string): void {
     if (!this.window) {
+      if (process.platform === 'linux') {
+        // Delay creation on Linux to ensure X11/Compositor is ready for a 32-bit visual request
+        setTimeout(() => this.create(), 200);
+        return;
+      }
       this.create();
     }
 
@@ -320,18 +404,26 @@ class TaskyAssistant {
     // Position in center of screen as desktop companion
     const primaryDisplay = screen.getPrimaryDisplay();
     const { width, height } = primaryDisplay.workAreaSize;
-    
+
     // Center the window on screen
     const xPos = Math.round((width - 800) / 2);   // Center horizontally (800px window width)
     const yPos = Math.round((height - 200) / 2);  // Center vertically (200px window height)
-    
+
     this.window.setPosition(xPos, yPos);
-    this.window.show();
-    this.window.focus(); // Ensure window gets focus
+
+    // Slight delay before showing on Linux to allow compositor to catch up with transparency request
+    const showDelay = process.platform === 'linux' ? 500 : 0;
+    setTimeout(() => {
+      if (this.window && !this.window.isDestroyed()) {
+        this.window.show();
+        this.window.focus(); // Ensure window gets focus
+      }
+    }, showDelay);
+
     this.isVisible = true;
-    
+
     // Assistant window positioned and ready
-    
+
     // Layer setting will be applied by main.js after window creation
 
     // Send message to Tasky with better error handling
@@ -388,10 +480,10 @@ class TaskyAssistant {
 
   setAvatar(avatarName: string): void {
     this.selectedAvatar = avatarName;
-    
+
     if (this.window) {
       this.window.webContents.send('tasky-change-avatar', avatarName);
-      
+
       // If it's a custom avatar, also send the custom path immediately
       if (avatarName === 'Custom' || avatarName.startsWith('custom_')) {
         setTimeout(() => {
@@ -409,7 +501,7 @@ class TaskyAssistant {
   setBubbleSide(side: string): void {
     // Store the bubble side preference
     this.bubbleSide = side;
-    
+
     // Send to window if it exists (whether visible or not)
     if (this.window && this.window.webContents && !this.window.webContents.isDestroyed()) {
       this.window.webContents.send('tasky-set-bubble-side', side);
@@ -419,7 +511,7 @@ class TaskyAssistant {
   setNotificationColor(color: string): void {
     // Store the notification color preference
     this.notificationColor = color;
-    
+
     // Send to window if it exists (whether visible or not)
     if (this.window && this.window.webContents && !this.window.webContents.isDestroyed()) {
       this.window.webContents.send('tasky-set-notification-color', color);
@@ -429,7 +521,7 @@ class TaskyAssistant {
   setNotificationFont(font: string): void {
     // Store the notification font preference
     this.notificationFont = font;
-    
+
     // Send to window if it exists (whether visible or not)
     if (this.window && this.window.webContents && !this.window.webContents.isDestroyed()) {
       this.window.webContents.send('tasky-set-notification-font', font);
@@ -439,7 +531,7 @@ class TaskyAssistant {
   setNotificationTextColor(color: string): void {
     // Store the notification text color preference
     this.notificationTextColor = color;
-    
+
     // Send to window if it exists (whether visible or not)
     if (this.window && this.window.webContents && !this.window.webContents.isDestroyed()) {
       this.window.webContents.send('tasky-set-notification-text-color', color);

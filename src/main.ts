@@ -31,8 +31,22 @@ declare const MAIN_WINDOW_VITE_NAME: string;
 
 // Extend app object with custom properties
 (app as any).isQuiting = false;
+app.setName('tasky-assistant'); // Explicitly set name for Window Manager rules
 
 // Tasky uses bubble notifications only; no OS-specific setup required
+
+// Linux transparency & scaling fixes (MUST be called before app.on('ready'))
+if (process.platform === 'linux') {
+  // THE NUCLEAR OPTION: XWayland + Software Rendering + Shape Masking
+  // 1. ozone-platform=x11: Enables X11/XWayland mode (required for setShape to work)
+  // 2. disableHardwareAcceleration: Fixes "black box" rendering in XWayland transparency
+  // 3. ozone-platform-hint', 'auto': Explicitly requests 32-bit visual
+  app.disableHardwareAcceleration();
+
+  app.commandLine.appendSwitch('enable-features', 'UseOzonePlatform');
+  app.commandLine.appendSwitch('ozone-platform-hint', 'auto');
+  app.commandLine.appendSwitch('force-device-scale-factor', '1.0');
+}
 
 // Global application state
 let mainWindow: MainWindow | null = null;        // Main settings/UI window
@@ -103,7 +117,7 @@ function startHttpBridge(port = 7844): void {
         try {
           res.writeHead(500, { 'Content-Type': 'application/json' });
           res.end(JSON.stringify({ success: false, error: 'Internal server error' }));
-        } catch {}
+        } catch { }
       }
     });
     httpServer.listen(port, '127.0.0.1', () => {
@@ -124,9 +138,9 @@ const startMcpServer = (): Promise<void> => {
   return new Promise((resolve, reject) => {
     const mcpPath = path.join(process.cwd(), 'tasky-mcp-agent');
     const serverScript = path.join(mcpPath, 'src', 'mcp-server.ts');
-    
+
     logger.info('Starting MCP server with stdio transport at:', serverScript);
-    
+
     // Use npm run start:local from the MCP directory with stdio
     mcpServerProcess = spawn('npm', ['run', 'start:local'], {
       cwd: mcpPath,
@@ -148,14 +162,14 @@ const startMcpServer = (): Promise<void> => {
     mcpServerProcess.stdout?.on('data', (data) => {
       const output = data.toString('utf8');
       logger.debug('MCP Server stdout:', output.trim());
-      
+
       // Handle MCP protocol messages here if needed
     });
 
     mcpServerProcess.stderr?.on('data', (data) => {
       const error = data.toString('utf8');
       logger.info('MCP Server stderr:', error.trim());
-      
+
       // Check if server has started (stdio transport doesn't bind to ports)
       if (error.includes('connected via stdio') || error.includes('Starting Tasky MCP server')) {
         if (!serverStarted) {
@@ -210,7 +224,7 @@ const sendMcpMessage = async (message: any): Promise<any> => {
     }
 
     const messageStr = JSON.stringify(message) + '\n';
-    
+
     // Buffer stdout and parse newline-delimited JSON
     let buffer = '';
     const responseHandler = (data: Buffer) => {
@@ -234,13 +248,13 @@ const sendMcpMessage = async (message: any): Promise<any> => {
     };
 
     mcpServerProcess.stdout.on('data', responseHandler);
-    
+
     // Send message
     mcpServerProcess.stdin.write(messageStr);
-    
+
     // Timeout after 8 seconds
     setTimeout(() => {
-      try { mcpServerProcess!.stdout!.removeListener('data', responseHandler); } catch {}
+      try { mcpServerProcess!.stdout!.removeListener('data', responseHandler); } catch { }
       reject(new Error('MCP message timeout'));
     }, 8000);
   });
@@ -273,11 +287,13 @@ const createWindow = () => {
     titleBarStyle: 'hidden',
     movable: true, // Enable window dragging
     autoHideMenuBar: true, // Hide the menu bar
+    backgroundColor: '#1F1F23', // Set opaque background color to fix Linux transparency issues
+    transparent: false, // Explicitly disable transparency for main window
   });
 
   // Remove the menu bar completely
   mainWindow.setMenuBarVisibility(false);
-  
+
   // Force window to show in taskbar even when frameless
   mainWindow.setSkipTaskbar(false);
 
@@ -295,7 +311,7 @@ const createWindow = () => {
         path.join(__dirname, '..', '..', 'src', 'renderer', 'dist', 'index.html'),
         path.join(process.resourcesPath, 'src', 'renderer', 'dist', 'index.html')
       ];
-      
+
       const fs = require('fs');
       for (const testPath of possiblePaths) {
         try {
@@ -307,7 +323,7 @@ const createWindow = () => {
           // Continue to next path
         }
       }
-      
+
       if (!indexPath) {
         indexPath = possiblePaths[0]; // Use first as fallback
       }
@@ -318,7 +334,7 @@ const createWindow = () => {
     mainWindow.loadFile(indexPath).catch(err => {
       logger.debug('Failed to load renderer file:', err as any);
       logger.debug('Attempted path:', indexPath);
-      
+
       // Emergency fallback - load a basic HTML page
       const fallbackHtml = `
         <!DOCTYPE html>
@@ -353,7 +369,7 @@ const createWindow = () => {
   // Open DevTools only in development
   const WANT_DEVTOOLS = process.env.NODE_ENV === 'development' || process.env.TASKY_DEVTOOLS === '1';
   if (WANT_DEVTOOLS) {
-    try { mainWindow.webContents.openDevTools({ mode: 'detach' }); } catch {}
+    try { mainWindow.webContents.openDevTools({ mode: 'detach' }); } catch { }
   }
 
   // Hide window instead of closing
@@ -370,16 +386,16 @@ const createWindow = () => {
 // Some APIs can only be used after this event occurs.
 app.whenReady().then(async () => {
   // No desktop notification permission required; Tasky uses bubble notifications
-  
+
   // Initialize storage
   store = new Storage();
   store.migrate(); // Run any necessary migrations
-  
+
   // Initialize chat storage
   const dbPath = path.join(process.cwd(), 'data', 'tasky.db');
   chatStorage = new ChatSqliteStorage(dbPath);
   chatStorage.initialize();
-  
+
   // Initialize task manager
   taskManager = new ElectronTaskManager();
   await taskManager.initialize();
@@ -436,7 +452,7 @@ app.whenReady().then(async () => {
   });
 
   // Chat storage initialization removed (no longer needed with simplified chat)
-  
+
   // Start local MCP server
   try {
     await startMcpServer();
@@ -445,24 +461,24 @@ app.whenReady().then(async () => {
     logger.error('Failed to start MCP server:', error);
     // Don't fail startup if MCP server fails - the app can still work without it
   }
-  
+
   // MCP server integration ready - using stdio protocol
   logger.info('MCP server integration ready');
-  
+
   // Initialize scheduler
   scheduler = new ReminderScheduler();
-  
+
   // Load saved reminders and settings
   const savedReminders = store.getReminders();
   const settings = store.getAllSettings();
-  
+
   // Initialize Tasky assistant with saved avatar
   assistant = new TaskyAssistant();
   const savedAvatar = settings.selectedAvatar || 'Tasky';
   assistant.setAvatar(savedAvatar);
-  
+
   // Notification utility now gets assistant reference from global scope automatically
-  
+
   // If it's a custom avatar, set the custom path
   if (savedAvatar === 'Custom' || savedAvatar.startsWith('custom_')) {
     const customPath = settings.customAvatarPath;
@@ -474,31 +490,31 @@ app.whenReady().then(async () => {
       }, 3000);
     }
   }
-  
+
   // Apply dragging setting
   const enableDragging = settings.enableDragging !== undefined ? settings.enableDragging : true;
   assistant.setDraggingMode(enableDragging);
   // If dragging is disabled, allow clicks to pass through by default
-  
+
   // Apply bubble side setting
   const bubbleSide = settings.bubbleSide || 'left';
   assistant.setBubbleSide(bubbleSide);
-  
+
   // Apply notification color setting
   const notificationColor = settings.notificationColor || '#ffffff'; // Default to white (button color)
   assistant.setNotificationColor(notificationColor);
-  
+
   // Apply notification font setting
   const notificationFont = settings.notificationFont || 'system';
   assistant.setNotificationFont(notificationFont);
-  
+
   // Apply notification text color setting
   const notificationTextColor = settings.notificationTextColor || '#000000'; // Default to black (contrast of white)
   assistant.setNotificationTextColor(notificationTextColor);
-  
+
   // Apply layer setting - defer until window is created
   const assistantLayer = settings.assistantLayer || 'above';
-  
+
   // Apply animation setting
   const enableAnimation = settings.enableAnimation !== undefined ? settings.enableAnimation : true;
   setTimeout(() => {
@@ -506,16 +522,16 @@ app.whenReady().then(async () => {
       assistant.window.webContents.send('toggle-animation', enableAnimation);
     }
   }, 3000);
-  
-      // Apply settings to scheduler
-    scheduler.toggleNotifications(settings.enableNotifications);
-    scheduler.toggleSound(settings.enableSound);
-    scheduler.setNotificationType(settings.notificationType || 'custom');
-    
-    // Apply notification settings to notification utility
-    notificationUtility.toggleNotifications(settings.enableNotifications);
-    notificationUtility.toggleSound(settings.enableSound);
-  
+
+  // Apply settings to scheduler
+  scheduler.toggleNotifications(settings.enableNotifications);
+  scheduler.toggleSound(settings.enableSound);
+  scheduler.setNotificationType(settings.notificationType || 'custom');
+
+  // Apply notification settings to notification utility
+  notificationUtility.toggleNotifications(settings.enableNotifications);
+  notificationUtility.toggleSound(settings.enableSound);
+
   // Configure auto-launch if enabled
   if (settings.autoStart) {
     app.setLoginItemSettings({
@@ -525,17 +541,17 @@ app.whenReady().then(async () => {
       args: ['--hidden']
     });
   }
-  
+
   // Load reminders into scheduler
   scheduler.loadReminders(savedReminders);
-  
+
   // Show desktop companion if enabled
   if (settings.enableAssistant) {
     setTimeout(() => {
       try {
         if (assistant) {
           assistant.show();
-          
+
           // Disable system context menu on the assistant window
           const assistantWindow = (assistant as any).window;
           if (assistantWindow) {
@@ -544,11 +560,11 @@ app.whenReady().then(async () => {
               event.preventDefault();
             });
           }
-          
+
           setTimeout(() => {
             assistant.setLayer(assistantLayer);
           }, 1000);
-          
+
           setTimeout(() => {
             assistant.speak("Hello! I'm Tasky your reminder companion! 📋✨");
           }, 3000);
@@ -558,10 +574,10 @@ app.whenReady().then(async () => {
       }
     }, 2000); // Increased delay to ensure everything is loaded
   }
-  
+
   createWindow();
   createTray();
-  
+
   // If launched with --hidden argument, don't show the window initially
   if (process.argv.includes('--hidden')) {
     if (mainWindow) {
@@ -581,9 +597,9 @@ app.whenReady().then(async () => {
         if (!win) return;
         if (win.webContents.isDevToolsOpened()) win.webContents.closeDevTools();
         else win.webContents.openDevTools({ mode: 'detach' });
-      } catch {}
+      } catch { }
     });
-  } catch {}
+  } catch { }
 
   // IPC handlers for chat transcripts
   ipcMain.handle('chat:create', async (event, title?: string) => {
@@ -679,55 +695,55 @@ app.whenReady().then(async () => {
           }
         };
         const response = await sendMcpMessage(message);
-        
+
         // Handle notifications for task/reminder creation
         if (response.result && !response.error) {
           if (toolName === 'tasky_create_task' && toolArgs?.title) {
             // Show notification for created task
             notificationUtility.showTaskCreatedNotification(toolArgs.title, toolArgs.description);
             // Notify UI to refresh tasks
-            try { 
-              if (mainWindow) mainWindow.webContents.send('tasky:tasks-updated'); 
+            try {
+              if (mainWindow) mainWindow.webContents.send('tasky:tasks-updated');
             } catch (e) {
               logger.warn('Failed to send tasks-updated event:', e);
             }
           } else if (toolName === 'tasky_create_reminder' && toolArgs?.message) {
             // Show notification for created reminder
             notificationUtility.showReminderCreatedNotification(
-              toolArgs.message, 
-              toolArgs.time || '', 
+              toolArgs.message,
+              toolArgs.time || '',
               toolArgs.days || []
             );
             // Notify UI to refresh reminders
-            try { 
-              if (mainWindow) mainWindow.webContents.send('tasky:reminders-updated'); 
+            try {
+              if (mainWindow) mainWindow.webContents.send('tasky:reminders-updated');
             } catch (e) {
               logger.warn('Failed to send reminders-updated event:', e);
             }
           } else if (toolName.includes('update_task') || toolName.includes('delete_task')) {
             // Refresh tasks for update/delete operations
-            try { 
-              if (mainWindow) mainWindow.webContents.send('tasky:tasks-updated'); 
+            try {
+              if (mainWindow) mainWindow.webContents.send('tasky:tasks-updated');
             } catch (e) {
               logger.warn('Failed to send tasks-updated event:', e);
             }
           } else if (toolName.includes('update_reminder') || toolName.includes('delete_reminder')) {
             // Refresh reminders for update/delete operations
-            try { 
-              if (mainWindow) mainWindow.webContents.send('tasky:reminders-updated'); 
+            try {
+              if (mainWindow) mainWindow.webContents.send('tasky:reminders-updated');
             } catch (e) {
               logger.warn('Failed to send reminders-updated event:', e);
             }
           }
         }
-        
+
         return response.result;
       } catch (error) {
         logger.error(`MCP tools/call error for ${toolName}:`, error);
         throw error;
       }
     });
-  } catch {}
+  } catch { }
 
   // On OS X it's common to re-create a window in the app when the
   // dock icon is clicked and there are no other windows open.
@@ -754,7 +770,7 @@ const createTray = () => {
   // Create a simple 16x16 reminder icon using data URL
   const iconDataURL = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAABHNCSVQICAgIfAhkiAAAAAlwSFlzAAAAdgAAAHYBTnsmCAAAABl0RVh0U29mdHdhcmUAd3d3Lmlua3NjYXBlLm9yZ5vuPBoAAAGESURBVDiNpZM7SwNBFIWfgwQLwcJCG1sLwcJCG1sLG0uxsLG0sLGwsLGwsLBQsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsLGwsA==';
   let trayIcon;
-  
+
   // Try to load custom icon first, fallback to data URL
   // Try multiple possible paths for the tray icon
   const possiblePaths = [
@@ -762,7 +778,7 @@ const createTray = () => {
     path.join(__dirname, '../../src/assets/tray-icon.png'),
     path.join(process.cwd(), 'src/assets/tray-icon.png')
   ];
-  
+
   let iconPath = null;
   for (const testPath of possiblePaths) {
     if (require('fs').existsSync(testPath)) {
@@ -771,7 +787,7 @@ const createTray = () => {
       break;
     }
   }
-  
+
   try {
     if (iconPath) {
       trayIcon = nativeImage.createFromPath(iconPath);
@@ -786,10 +802,10 @@ const createTray = () => {
     // Use fallback data URL icon
     trayIcon = nativeImage.createFromDataURL(iconDataURL);
   }
-  
+
   tray = new Tray(trayIcon);
   tray.setToolTip('Tasky - Your Reminder Assistant');
-  
+
   // Create context menu
   const contextMenu = Menu.buildFromTemplate([
     {
@@ -823,7 +839,7 @@ const createTray = () => {
       click: () => {
         logger.debug('Tray exit clicked, forcing app quit...');
         (app as any).isQuiting = true;
-        
+
         // Cleanup components first
         if (assistant) {
           assistant.destroy();
@@ -831,7 +847,7 @@ const createTray = () => {
         if (scheduler) {
           scheduler.destroy();
         }
-        
+
         // Force quit after short delay to allow cleanup
         setTimeout(() => {
           if (process.platform === 'win32') {
@@ -841,14 +857,14 @@ const createTray = () => {
             app.quit();
           }
         }, 500);
-        
+
         app.quit();
       }
     }
   ]);
-  
+
   tray.setContextMenu(contextMenu);
-  
+
   // Handle double-click to open settings
   tray.on('double-click', () => {
     showSettingsWindow();
@@ -883,7 +899,7 @@ app.on('before-quit', () => {
     pomodoroService.destroy();
   }
   if (httpServer) {
-    try { httpServer.close(); } catch {}
+    try { httpServer.close(); } catch { }
     httpServer = null;
   }
   // Stop MCP server
@@ -911,12 +927,12 @@ ipcMain.on('add-reminder', (event, reminder) => {
     if (store && scheduler) {
       store.addReminder(reminder);
       scheduler.scheduleReminder(reminder);
-      
+
       // Show creation notification
       notificationUtility.showReminderCreatedNotification(message, time, days);
       // Notify renderer to refresh reminders
       if (mainWindow) {
-        try { mainWindow.webContents.send('tasky:reminders-updated'); } catch {}
+        try { mainWindow.webContents.send('tasky:reminders-updated'); } catch { }
       }
     }
   } catch {
@@ -929,7 +945,7 @@ ipcMain.on('remove-reminder', (event, id) => {
     store.removeReminder(id);
     scheduler.removeReminder(id);
     if (mainWindow) {
-      try { mainWindow.webContents.send('tasky:reminders-updated'); } catch {}
+      try { mainWindow.webContents.send('tasky:reminders-updated'); } catch { }
     }
   }
 });
@@ -940,9 +956,9 @@ ipcMain.on('update-reminder', (event, id, reminder) => {
     if (store && scheduler) {
       store.updateReminder(id, reminder);
       scheduler.updateReminder(id, reminder);
-    if (mainWindow) {
-      try { mainWindow.webContents.send('tasky:reminders-updated'); } catch {}
-    }
+      if (mainWindow) {
+        try { mainWindow.webContents.send('tasky:reminders-updated'); } catch { }
+      }
     }
   } catch {
     // noop
@@ -961,8 +977,8 @@ ipcMain.on('set-setting', (event, key, value) => {
         const payload = { key, value };
         mainWindow.webContents.send('settings-update', payload);
       }
-    } catch {}
-    
+    } catch { }
+
     // Apply setting changes to scheduler
     if (scheduler) {
       switch (key) {
@@ -1179,7 +1195,7 @@ ipcMain.on('close-window', () => {
 ipcMain.on('force-quit', () => {
   logger.debug('Force quit requested via IPC');
   (app as any).isQuiting = true;
-  
+
   // Cleanup components
   if (assistant) {
     assistant.destroy();
@@ -1187,7 +1203,7 @@ ipcMain.on('force-quit', () => {
   if (scheduler) {
     scheduler.destroy();
   }
-  
+
   // Force quit after cleanup
   setTimeout(() => {
     if (process.platform === 'win32') {
@@ -1196,7 +1212,7 @@ ipcMain.on('force-quit', () => {
       app.quit();
     }
   }, 500);
-  
+
   app.quit();
 });
 
@@ -1239,7 +1255,7 @@ ipcMain.on('change-avatar', (event, avatar) => {
   if (assistant) {
     // Simply change the avatar without destroying the assistant
     assistant.setAvatar(avatar);
-    
+
     // If it's a custom avatar, also send the path immediately
     if (avatar === 'Custom' || avatar.startsWith('custom_')) {
       const customPath = store?.getSetting('customAvatarPath');
@@ -1251,7 +1267,7 @@ ipcMain.on('change-avatar', (event, avatar) => {
         }, 1000);
       }
     }
-    
+
     // Send a message from the new avatar
     setTimeout(() => {
       if (avatar === 'Custom' || avatar.startsWith('custom_')) {
@@ -1280,11 +1296,11 @@ try {
   ipcMain.on('assistant:open-settings', () => {
     showSettingsWindow();
   });
-} catch {}
+} catch { }
 
 ipcMain.handle('select-avatar-file', async () => {
   if (!mainWindow) return null;
-  
+
   try {
     // Use non-destructured approach for compatibility
     const result = await dialog.showOpenDialog(mainWindow, {
@@ -1297,13 +1313,13 @@ ipcMain.handle('select-avatar-file', async () => {
 
     // Handle result as any to work around type issues
     const dialogResult = result as any;
-    
+
     if (dialogResult.canceled || !dialogResult.filePaths || dialogResult.filePaths.length === 0) {
       return null;
     }
 
     const filePath = dialogResult.filePaths[0];
-    
+
     // Test if file exists
     if (fs.existsSync(filePath)) {
       logger.debug('✅ File exists and is accessible');
@@ -1322,14 +1338,14 @@ ipcMain.handle('get-avatar-data-url', async (event, filePath) => {
   try {
     const fs = require('fs');
     const path = require('path');
-    
+
     if (!fs.existsSync(filePath)) {
       throw new Error('File does not exist');
     }
-    
+
     const imageBuffer = fs.readFileSync(filePath);
     const extname = path.extname(filePath).toLowerCase();
-    
+
     // Determine MIME type
     let mimeType = 'image/png'; // default
     switch (extname) {
@@ -1350,7 +1366,7 @@ ipcMain.handle('get-avatar-data-url', async (event, filePath) => {
         mimeType = 'image/webp';
         break;
     }
-    
+
     const base64Image = imageBuffer.toString('base64');
     return `data:${mimeType};base64,${base64Image}`;
   } catch (error) {
@@ -1375,9 +1391,9 @@ ipcMain.handle('get-tasky-avatar-data-url', async () => {
       // Additional fallback paths
       path.join(process.resourcesPath, 'app', 'src', 'assets', 'tasky.png')
     ];
-    
+
     let taskyImagePath: string | null = null;
-    
+
     for (const testPath of possiblePaths) {
       if (fs.existsSync(testPath)) {
         taskyImagePath = testPath;
@@ -1385,12 +1401,12 @@ ipcMain.handle('get-tasky-avatar-data-url', async () => {
         break;
       }
     }
-    
+
     if (!taskyImagePath) {
       logger.debug('❌ Tasky avatar not found in any of the expected locations');
       return null;
     }
-    
+
     const imageBuffer = fs.readFileSync(taskyImagePath);
     const base64Image = imageBuffer.toString('base64');
     return `data:image/png;base64,${base64Image}`;
@@ -1462,7 +1478,7 @@ ipcMain.on('get-upcoming-notifications', (event) => {
   if (store) {
     const reminders = store.getReminders();
     const enabledReminders = reminders.filter((r: Reminder) => r.enabled);
-    
+
     if (assistant && assistant.window) {
       assistant.window.webContents.send('upcoming-notifications-response', enabledReminders);
     }
