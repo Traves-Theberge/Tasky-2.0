@@ -18,12 +18,13 @@ import logger from './lib/logger';
 import { MainWindow, TrayIcon } from './types/electron';
 import { Storage } from './electron/storage';
 import { ChatSqliteStorage } from './core/storage/ChatSqliteStorage';
-import ReminderScheduler from './electron/scheduler';
+
 import TaskyAssistant from './electron/assistant';
 import { ElectronTaskManager } from './electron/task-manager';
-import { notificationUtility } from './electron/notification-utility';
-import { PomodoroService } from './electron/pomodoro-service';
-import type { Reminder, Settings } from './types/index';
+
+
+import { AISettingsManager } from './ai/settings';
+import type { Settings } from './types/index';
 
 // Vite globals for Electron
 declare const MAIN_WINDOW_VITE_DEV_SERVER_URL: string | undefined;
@@ -51,12 +52,12 @@ if (process.platform === 'linux') {
 // Global application state
 let mainWindow: MainWindow | null = null;        // Main settings/UI window
 let tray: TrayIcon | null = null;               // System tray instance
-let scheduler: any = null;  // Reminder scheduling service (will be typed later)
+
 let store: Storage | null = null;      // Persistent data storage service
 let chatStorage: ChatSqliteStorage | null = null; // Chat persistence storage
 let assistant: any = null;  // Desktop companion/assistant (will be typed later)
 let taskManager: ElectronTaskManager | null = null;  // Task management system
-let pomodoroService: PomodoroService | null = null;  // Pomodoro timer service
+
 let mcpServerProcess: ChildProcess | null = null; // MCP server subprocess
 
 /**
@@ -403,53 +404,7 @@ app.whenReady().then(async () => {
   // Start lightweight HTTP bridge for MCP execution delegation
   startHttpBridge(7844);
 
-  // Initialize pomodoro service
-  pomodoroService = new PomodoroService(store);
 
-  // Set up pomodoro event forwarding to renderer
-  pomodoroService.on('tick', (state: any) => {
-    if (mainWindow) {
-      mainWindow.webContents.send('pomodoro:tick', state);
-    }
-  });
-
-  pomodoroService.on('sessionComplete', (data: any) => {
-    if (mainWindow) {
-      mainWindow.webContents.send('pomodoro:session-complete', data);
-    }
-  });
-
-  pomodoroService.on('started', (state: any) => {
-    if (mainWindow) {
-      mainWindow.webContents.send('pomodoro:started', state);
-    }
-  });
-
-  pomodoroService.on('paused', (state: any) => {
-    if (mainWindow) {
-      mainWindow.webContents.send('pomodoro:paused', state);
-    }
-  });
-
-  pomodoroService.on('reset', (state: any) => {
-    if (mainWindow) {
-      mainWindow.webContents.send('pomodoro:reset', state);
-    }
-  });
-
-  pomodoroService.on('resetAll', (state: any) => {
-    if (mainWindow) {
-      mainWindow.webContents.send('pomodoro:reset-all', state);
-    }
-  });
-
-
-
-  pomodoroService.on('assistantMessage', (message: string) => {
-    if (assistant) {
-      assistant.showMessage(message);
-    }
-  });
 
   // Chat storage initialization removed (no longer needed with simplified chat)
 
@@ -466,10 +421,10 @@ app.whenReady().then(async () => {
   logger.info('MCP server integration ready');
 
   // Initialize scheduler
-  scheduler = new ReminderScheduler();
 
-  // Load saved reminders and settings
-  const savedReminders = store.getReminders();
+
+  // Load saved settings
+  // Reminders loading removed
   const settings = store.getAllSettings();
 
   // Initialize Tasky assistant with saved avatar
@@ -497,22 +452,10 @@ app.whenReady().then(async () => {
   // If dragging is disabled, allow clicks to pass through by default
 
   // Apply bubble side setting
-  const bubbleSide = settings.bubbleSide || 'left';
-  assistant.setBubbleSide(bubbleSide);
 
-  // Apply notification color setting
-  const notificationColor = settings.notificationColor || '#ffffff'; // Default to white (button color)
-  assistant.setNotificationColor(notificationColor);
-
-  // Apply notification font setting
-  const notificationFont = settings.notificationFont || 'system';
-  assistant.setNotificationFont(notificationFont);
-
-  // Apply notification text color setting
-  const notificationTextColor = settings.notificationTextColor || '#000000'; // Default to black (contrast of white)
-  assistant.setNotificationTextColor(notificationTextColor);
 
   // Apply layer setting - defer until window is created
+
   const assistantLayer = settings.assistantLayer || 'above';
 
   // Apply animation setting
@@ -524,13 +467,7 @@ app.whenReady().then(async () => {
   }, 3000);
 
   // Apply settings to scheduler
-  scheduler.toggleNotifications(settings.enableNotifications);
-  scheduler.toggleSound(settings.enableSound);
-  scheduler.setNotificationType(settings.notificationType || 'custom');
 
-  // Apply notification settings to notification utility
-  notificationUtility.toggleNotifications(settings.enableNotifications);
-  notificationUtility.toggleSound(settings.enableSound);
 
   // Configure auto-launch if enabled
   if (settings.autoStart) {
@@ -543,7 +480,7 @@ app.whenReady().then(async () => {
   }
 
   // Load reminders into scheduler
-  scheduler.loadReminders(savedReminders);
+
 
   // Show desktop companion if enabled
   if (settings.enableAssistant) {
@@ -565,9 +502,8 @@ app.whenReady().then(async () => {
             assistant.setLayer(assistantLayer);
           }, 1000);
 
-          setTimeout(() => {
-            assistant.speak("Hello! I'm Tasky your reminder companion! 📋✨");
-          }, 3000);
+
+
         }
       } catch (error) {
         console.error('Error starting desktop companion:', error);
@@ -586,8 +522,8 @@ app.whenReady().then(async () => {
   }
 
   // Make mainWindow and assistant globally available for scheduler
-  global.mainWindow = mainWindow;
-  global.assistant = assistant;
+  (global as any).mainWindow = mainWindow;
+  (global as any).assistant = assistant;
 
   // Register global devtools toggle: Ctrl/Cmd+Shift+I
   try {
@@ -700,25 +636,12 @@ app.whenReady().then(async () => {
         if (response.result && !response.error) {
           if (toolName === 'tasky_create_task' && toolArgs?.title) {
             // Show notification for created task
-            notificationUtility.showTaskCreatedNotification(toolArgs.title, toolArgs.description);
+            // Notification removed
             // Notify UI to refresh tasks
             try {
               if (mainWindow) mainWindow.webContents.send('tasky:tasks-updated');
             } catch (e) {
               logger.warn('Failed to send tasks-updated event:', e);
-            }
-          } else if (toolName === 'tasky_create_reminder' && toolArgs?.message) {
-            // Show notification for created reminder
-            notificationUtility.showReminderCreatedNotification(
-              toolArgs.message,
-              toolArgs.time || '',
-              toolArgs.days || []
-            );
-            // Notify UI to refresh reminders
-            try {
-              if (mainWindow) mainWindow.webContents.send('tasky:reminders-updated');
-            } catch (e) {
-              logger.warn('Failed to send reminders-updated event:', e);
             }
           } else if (toolName.includes('update_task') || toolName.includes('delete_task')) {
             // Refresh tasks for update/delete operations
@@ -726,13 +649,6 @@ app.whenReady().then(async () => {
               if (mainWindow) mainWindow.webContents.send('tasky:tasks-updated');
             } catch (e) {
               logger.warn('Failed to send tasks-updated event:', e);
-            }
-          } else if (toolName.includes('update_reminder') || toolName.includes('delete_reminder')) {
-            // Refresh reminders for update/delete operations
-            try {
-              if (mainWindow) mainWindow.webContents.send('tasky:reminders-updated');
-            } catch (e) {
-              logger.warn('Failed to send reminders-updated event:', e);
             }
           }
         }
@@ -820,20 +736,7 @@ const createTray = () => {
         }
       }
     },
-    {
-      label: '🔔 Notifications',
-      type: 'checkbox',
-      checked: true,
-      click: (menuItem) => {
-        // Toggle notifications
-        if (scheduler) {
-          scheduler.toggleNotifications(menuItem.checked);
-        }
-      }
-    },
-    {
-      type: 'separator'
-    },
+
     {
       label: '❌ Exit',
       click: () => {
@@ -844,9 +747,7 @@ const createTray = () => {
         if (assistant) {
           assistant.destroy();
         }
-        if (scheduler) {
-          scheduler.destroy();
-        }
+
 
         // Force quit after short delay to allow cleanup
         setTimeout(() => {
@@ -886,18 +787,14 @@ const showSettingsWindow = () => {
 // Cleanup when app is about to quit
 app.on('before-quit', () => {
   logger.debug('App is about to quit, cleaning up...');
-  if (scheduler) {
-    scheduler.destroy();
-  }
+
   if (assistant) {
     assistant.destroy();
   }
   if (taskManager) {
     taskManager.cleanup();
   }
-  if (pomodoroService) {
-    pomodoroService.destroy();
-  }
+
   if (httpServer) {
     try { httpServer.close(); } catch { }
     httpServer = null;
@@ -909,61 +806,7 @@ app.on('before-quit', () => {
 // Removed forced killing of shell processes on quit to avoid terminating user terminals
 
 // IPC handlers for renderer communication
-ipcMain.handle('get-reminders', () => {
-  const reminders = store ? store.getReminders() : [];
-  return reminders;
-});
 
-ipcMain.handle('reminder:last-updated', () => {
-  const timestamp = store ? store.getRemindersLastUpdated() : Date.now();
-  return timestamp;
-});
-
-ipcMain.on('add-reminder', (event, reminder) => {
-  try {
-    if (!reminder || typeof reminder !== 'object') return;
-    const { message, time, days } = reminder as any;
-    if (typeof message !== 'string' || typeof time !== 'string' || !Array.isArray(days)) return;
-    if (store && scheduler) {
-      store.addReminder(reminder);
-      scheduler.scheduleReminder(reminder);
-
-      // Show creation notification
-      notificationUtility.showReminderCreatedNotification(message, time, days);
-      // Notify renderer to refresh reminders
-      if (mainWindow) {
-        try { mainWindow.webContents.send('tasky:reminders-updated'); } catch { }
-      }
-    }
-  } catch {
-    // noop
-  }
-});
-
-ipcMain.on('remove-reminder', (event, id) => {
-  if (store && scheduler) {
-    store.removeReminder(id);
-    scheduler.removeReminder(id);
-    if (mainWindow) {
-      try { mainWindow.webContents.send('tasky:reminders-updated'); } catch { }
-    }
-  }
-});
-
-ipcMain.on('update-reminder', (event, id, reminder) => {
-  try {
-    if (typeof id !== 'string' || !reminder || typeof reminder !== 'object') return;
-    if (store && scheduler) {
-      store.updateReminder(id, reminder);
-      scheduler.updateReminder(id, reminder);
-      if (mainWindow) {
-        try { mainWindow.webContents.send('tasky:reminders-updated'); } catch { }
-      }
-    }
-  } catch {
-    // noop
-  }
-});
 
 ipcMain.handle('get-setting', (event, key) => {
   return store ? store.getSetting(key) : undefined;
@@ -980,208 +823,78 @@ ipcMain.on('set-setting', (event, key, value) => {
     } catch { }
 
     // Apply setting changes to scheduler
-    if (scheduler) {
-      switch (key) {
-        case 'enableNotifications':
-          scheduler.toggleNotifications(value);
-          notificationUtility.toggleNotifications(value);
-          break;
-        case 'enableSound':
-          scheduler.toggleSound(value);
-          notificationUtility.toggleSound(value);
-          break;
-        case 'enableAssistant':
-          if (value && assistant) {
-            if (!assistant.isVisible) {
-              assistant.show();
-              setTimeout(() => {
-                assistant.speak("I'm back! Ready to help with your reminders! 😊");
-              }, 1000);
-            }
-          } else if (assistant && assistant.window) {
-            assistant.window.hide();
-            assistant.isVisible = false;
+    switch (key) {
+
+      case 'enableAssistant':
+        if (value && assistant) {
+          if (!assistant.isVisible) {
+            assistant.show();
           }
-          break;
-        case 'autoStart':
-          app.setLoginItemSettings({
-            openAtLogin: value,
-            openAsHidden: value,
-            name: 'Tasky',
-            args: value ? ['--hidden'] : []
-          });
-          break;
-        case 'notificationType':
-          if (scheduler) {
-            scheduler.setNotificationType(value);
-          }
-          break;
-        case 'selectedAvatar':
-          // Avatar change is handled by the change-avatar IPC call
-          break;
-        case 'llmSystemPrompt':
-          // No immediate side-effects; renderer will read this on next send
-          break;
-        case 'enableAnimation': {
-          const anim = !!value;
-          if (assistant && assistant.window) {
-            assistant.window.webContents.send('toggle-animation', anim);
-          }
-          break;
+        } else if (assistant && assistant.window) {
+          assistant.window.hide();
+          assistant.isVisible = false;
         }
-        case 'assistantLayer':
-          if (assistant) {
-            assistant.setLayer(value);
-          }
-          break;
-        case 'enableDragging':
-          if (assistant) {
-            assistant.setDraggingMode(value);
-          }
-          break;
-        case 'bubbleSide':
-          if (assistant) {
-            assistant.setBubbleSide(value);
-          }
-          break;
-        case 'notificationColor':
-          if (assistant) {
-            assistant.setNotificationColor(value);
-          }
-          break;
-        case 'notificationFont':
-          if (assistant) {
-            assistant.setNotificationFont(value);
-          }
-          break;
-        case 'notificationTextColor':
-          if (assistant) {
-            assistant.setNotificationTextColor(value);
-          }
-          break;
-        case 'themeMode':
-        case 'customTheme':
-          // Theme changes are handled in the renderer, no main process action needed
-          break;
+        break;
+      case 'autoStart':
+        app.setLoginItemSettings({
+          openAtLogin: value,
+          openAsHidden: value,
+          name: 'Tasky',
+          args: value ? ['--hidden'] : []
+        });
+        break;
+
+      case 'selectedAvatar':
+        // Avatar change is handled by the change-avatar IPC call
+        break;
+      case 'llmSystemPrompt':
+        // No immediate side-effects; renderer will read this on next send
+        break;
+      case 'enableAnimation': {
+        const anim = !!value;
+        if (assistant && assistant.window) {
+          assistant.window.webContents.send('toggle-animation', anim);
+        }
+        break;
       }
+      case 'assistantLayer':
+        if (assistant) {
+          assistant.setLayer(value);
+        }
+        break;
+      case 'enableDragging':
+        if (assistant) {
+          assistant.setDraggingMode(value);
+        }
+        break;
+      case 'bubbleSide':
+
+
+        break;
+      case 'themeMode':
+      case 'customTheme':
+        // Theme changes are handled in the renderer, no main process action needed
+        break;
     }
   }
 });
 
-ipcMain.on('toggle-reminders', (event, enabled) => {
-  console.log('Toggle reminders called with:', enabled);
-  if (scheduler) {
-    scheduler.toggleNotifications(enabled);
-    console.log('Scheduler notifications set to:', enabled);
-  }
-  if (store) {
-    store.setSetting('enableNotifications', enabled);
-    console.log('Settings saved: enableNotifications =', enabled);
-  }
-});
 
-ipcMain.on('test-notification', () => {
-  if (scheduler) {
-    scheduler.testNotification();
-  }
-});
 
-// Pomodoro timer IPC handlers
-ipcMain.handle('pomodoro:get-state', () => {
-  if (pomodoroService) {
-    return pomodoroService.getTimerDisplay();
-  }
-  return null;
-});
 
-ipcMain.handle('pomodoro:start', () => {
-  if (pomodoroService) {
-    return pomodoroService.startTimer();
-  }
-  return false;
-});
 
-ipcMain.handle('pomodoro:pause', () => {
-  if (pomodoroService) {
-    return pomodoroService.pauseTimer();
-  }
-  return false;
-});
 
-ipcMain.handle('pomodoro:reset-current', () => {
-  if (pomodoroService) {
-    return pomodoroService.resetCurrentSession();
-  }
-  return false;
-});
 
-ipcMain.handle('pomodoro:reset-all', () => {
-  if (pomodoroService) {
-    return pomodoroService.resetAllSessions();
-  }
-  return false;
-});
+
+
+
+
+
 
 
 
 // Pomodoro task IPC handlers
-ipcMain.handle('pomodoro:get-tasks', () => {
-  if (store) {
-    return store.getPomodoroTasks();
-  }
-  return [];
-});
 
-ipcMain.handle('pomodoro:add-task', (event, taskData) => {
-  if (store) {
-    return store.addPomodoroTask(taskData);
-  }
-  return null;
-});
-
-ipcMain.handle('pomodoro:update-task', (event, id, updates) => {
-  if (store) {
-    return store.updatePomodoroTask(id, updates);
-  }
-  return false;
-});
-
-ipcMain.handle('pomodoro:delete-task', (event, id) => {
-  if (store && pomodoroService) {
-    // Stop timer if this task was active
-    pomodoroService.stopTimerForDeletedTask(id);
-    return store.deletePomodoroTask(id);
-  }
-  return false;
-});
-
-ipcMain.handle('pomodoro:set-active-task', (event, id) => {
-  if (store) {
-    return store.setActivePomodoroTask(id);
-  }
-  return false;
-});
-
-ipcMain.handle('pomodoro:get-active-task', () => {
-  if (store) {
-    return store.getActivePomodoroTask();
-  }
-  return null;
-});
-
-ipcMain.handle('pomodoro:reorder-task', (event, taskId, direction) => {
-  if (store) {
-    return store.reorderPomodoroTask(taskId, direction);
-  }
-  return false;
-});
-
-ipcMain.handle('pomodoro:get-next-task', () => {
-  if (store) {
-    return store.getNextPomodoroTask();
-  }
-  return null;
-});
 
 
 
@@ -1200,9 +913,7 @@ ipcMain.on('force-quit', () => {
   if (assistant) {
     assistant.destroy();
   }
-  if (scheduler) {
-    scheduler.destroy();
-  }
+
 
   // Force quit after cleanup
   setTimeout(() => {
@@ -1239,17 +950,8 @@ ipcMain.on('hide-assistant', () => {
   }
 });
 
-ipcMain.on('set-bubble-side', (event, side) => {
-  logger.debug('Set bubble side called with:', side);
-  if (assistant) {
-    assistant.setBubbleSide(side);
-    logger.debug('Assistant bubble side set to:', side);
-  }
-  if (store) {
-    store.setSetting('bubbleSide', side);
-    logger.debug('Settings saved: bubbleSide =', side);
-  }
-});
+
+
 
 ipcMain.on('change-avatar', (event, avatar) => {
   if (assistant) {
@@ -1269,13 +971,13 @@ ipcMain.on('change-avatar', (event, avatar) => {
     }
 
     // Send a message from the new avatar
-    setTimeout(() => {
-      if (avatar === 'Custom' || avatar.startsWith('custom_')) {
-        assistant.speak(`Hi! I'm your custom companion! ✨`);
-      } else {
-        assistant.speak(`Hi! I'm your new ${avatar} companion! 🎉`);
-      }
-    }, 500);
+    // setTimeout(() => {
+    //   if (avatar === 'Custom' || avatar.startsWith('custom_')) {
+    //     assistant.speak(`Hi! I'm your custom companion! ✨`);
+    //   } else {
+    //     assistant.speak(`Hi! I'm your new ${avatar} companion! 🎉`);
+    //   }
+    // }, 500);
   }
 });
 
@@ -1295,6 +997,9 @@ ipcMain.on('set-assistant-layer', (event, layer) => {
 try {
   ipcMain.on('assistant:open-settings', () => {
     showSettingsWindow();
+    if (mainWindow) {
+      mainWindow.webContents.send('switch-tab', 'settings');
+    }
   });
 } catch { }
 
@@ -1473,17 +1178,26 @@ ipcMain.handle('open-terminal', async (_e, directory: string, agent: string) => 
   }
 });
 
-ipcMain.on('get-upcoming-notifications', (event) => {
-  logger.debug('Getting upcoming notifications...');
-  if (store) {
-    const reminders = store.getReminders();
-    const enabledReminders = reminders.filter((r: Reminder) => r.enabled);
-
-    if (assistant && assistant.window) {
-      assistant.window.webContents.send('upcoming-notifications-response', enabledReminders);
-    }
+// AI Model Fetching Handlers
+ipcMain.handle('get-openrouter-models', async (_e, apiKey: string) => {
+  try {
+    return await AISettingsManager.getInstance().getOpenRouterModelsFromAPI(apiKey);
+  } catch (error) {
+    logger.error('Failed to get OpenRouter models:', error);
+    return [];
   }
 });
+
+ipcMain.handle('get-lmstudio-models', async (_e, url: string) => {
+  try {
+    return await AISettingsManager.getInstance().getLMStudioModelsFromAPI(url);
+  } catch (error) {
+    logger.error('Failed to get LM Studio models:', error);
+    return [];
+  }
+});
+
+
 
 // Export for use in other modules
 export { showSettingsWindow };

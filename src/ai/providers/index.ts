@@ -1,5 +1,6 @@
 import { createGoogleGenerativeAI } from '@ai-sdk/google';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
+import { createOpenRouter } from '@openrouter/ai-sdk-provider';
 import type { AIProvider, AIConfig } from '../types';
 
 // Export Google AI models for UI consumption
@@ -22,11 +23,8 @@ export class GoogleAIProvider implements AIProvider {
   supportsTools = true;
 
   constructor(apiKey?: string) {
-    if (!apiKey) {
-      throw new Error('Google API key is required');
-    }
     this.client = createGoogleGenerativeAI({
-      apiKey: apiKey
+      apiKey: apiKey || ''
     });
   }
 
@@ -36,7 +34,7 @@ export class GoogleAIProvider implements AIProvider {
 
   validateModel(modelId: string): string {
     const requested = modelId.toLowerCase();
-    
+
     // Map common model names to best available models
     if (requested.includes('2.5-pro') || requested.includes('pro')) return 'gemini-2.5-pro';
     if (requested.includes('2.5-flash')) return 'gemini-2.5-flash';
@@ -46,7 +44,7 @@ export class GoogleAIProvider implements AIProvider {
     if (requested.includes('1.5-flash')) return 'gemini-1.5-flash-latest';
     if (requested.includes('flash-8b')) return 'gemini-1.5-flash-8b-latest';
     if (requested.includes('flash')) return modelId; // Respect user's exact choice, don't force 2.5
-    
+
     // If no match, return the original model ID to respect user choice
     return modelId;
   }
@@ -65,7 +63,7 @@ export class LMStudioProvider implements AIProvider {
       baseURL: config.baseUrl,
       apiKey: config.apiKey || 'not-needed-for-local'
     });
-    
+
     if (config.modelId) {
       this.models = [config.modelId];
     }
@@ -77,5 +75,31 @@ export class LMStudioProvider implements AIProvider {
 
   validateModel(modelId: string): string {
     return modelId; // Pass through as-is for LM Studio
+  }
+}
+
+export class OpenRouterAIProvider implements AIProvider {
+  name = 'openrouter';
+  client: any;
+  models: string[] = [];
+  supportsStreaming = true;
+  supportsTools = true;
+
+  constructor(apiKey?: string) {
+    this.client = createOpenRouter({
+      apiKey: apiKey || '',
+      headers: {
+        'HTTP-Referer': 'https://github.com/Traves-Theberge/Tasky-2.0',
+        'X-Title': 'Tasky 2.0'
+      }
+    });
+  }
+
+  getModel(modelId: string) {
+    return this.client(modelId);
+  }
+
+  validateModel(modelId: string): string {
+    return modelId; // Pass through as-is for OpenRouter
   }
 }

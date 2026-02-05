@@ -15,9 +15,9 @@ interface LocationDateTimeProps {
   timezone?: string;
 }
 
-const LocationDateTime: React.FC<LocationDateTimeProps> = ({ 
-  timeFormat = '24h', 
-  timezone: settingsTimezone 
+const LocationDateTime: React.FC<LocationDateTimeProps> = ({
+  timeFormat = '24h',
+  timezone: settingsTimezone
 }) => {
   const [currentTime, setCurrentTime] = useState(new Date());
   const [locationInfo, setLocationInfo] = useState<LocationInfo | null>(null);
@@ -45,30 +45,30 @@ const LocationDateTime: React.FC<LocationDateTimeProps> = ({
       try {
         setLoading(true);
         setError(null);
-        
+
         // Try multiple services for better reliability
         const services = [
           'https://ipapi.co/json/',
           'https://api.ipify.org?format=json', // Fallback that only gives IP
         ];
-        
+
         let locationData = null;
-        
+
         for (const serviceUrl of services) {
           try {
             const response = await fetch(serviceUrl);
-            
+
             if (!response.ok) continue;
-            
+
             const data = await response.json();
-            
+
             if (serviceUrl.includes('ipapi.co')) {
               if (data.error) continue;
-              
+
               locationData = {
                 timezone: data.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone,
                 city: data.city || 'Unknown',
-                country: data.country_name || 'Unknown', 
+                country: data.country_name || 'Unknown',
                 countryCode: data.country_code || 'XX',
                 lat: data.latitude || 0,
                 lon: data.longitude || 0
@@ -80,17 +80,17 @@ const LocationDateTime: React.FC<LocationDateTimeProps> = ({
             continue;
           }
         }
-        
+
         if (locationData) {
           setLocationInfo(locationData);
         } else {
           throw new Error('All location services failed');
         }
-        
+
       } catch (err) {
         console.error('Failed to fetch location:', err);
         setError('Unable to detect location');
-        
+
         // Fallback to system timezone
         setLocationInfo({
           timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -135,11 +135,11 @@ const LocationDateTime: React.FC<LocationDateTimeProps> = ({
       const parts = settingsTimezone.split('/');
       return parts[parts.length - 1]?.replace('_', ' ') || settingsTimezone;
     }
-    
+
     if (loading) return 'Detecting location...';
     if (error) return 'Local Time';
     if (!locationInfo) return 'Unknown Location';
-    
+
     return `${locationInfo.city}, ${locationInfo.countryCode}`;
   };
 
@@ -148,7 +148,7 @@ const LocationDateTime: React.FC<LocationDateTimeProps> = ({
 
   return (
     <div className="bg-background border-b border-border/20 px-3 py-1 flex-shrink-0">
-      <div className="flex items-center justify-between">
+      <div className="flex items-center justify-between max-w-5xl mx-auto w-full">
         {/* Date Section */}
         <div className="flex items-center gap-1.5">
           <div className="w-4 h-4 rounded bg-primary/10 flex items-center justify-center">

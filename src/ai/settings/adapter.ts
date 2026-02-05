@@ -42,7 +42,7 @@ export class AISettingsAdapter {
     const aiSettings = this.fromAppSettings(appSettings);
     const validation = this.settingsManager.validateSettings(aiSettings);
     const normalized = this.settingsManager.normalizeSettings(aiSettings);
-    
+
     return {
       validation,
       normalized,
@@ -53,15 +53,15 @@ export class AISettingsAdapter {
   /**
    * Auto-fix common app settings issues
    */
-  autoFixAppSettings(appSettings: AppSettings): { 
-    fixed: Partial<AppSettings>; 
-    applied: string[]; 
+  autoFixAppSettings(appSettings: AppSettings): {
+    fixed: Partial<AppSettings>;
+    applied: string[];
   } {
     const fixes: Partial<AppSettings> = {};
     const applied: string[] = [];
 
     // Fix missing or invalid provider
-    if (!appSettings.llmProvider || !['google', 'lmstudio'].includes(appSettings.llmProvider)) {
+    if (!appSettings.llmProvider || !['google', 'lmstudio', 'openrouter'].includes(appSettings.llmProvider)) {
       fixes.llmProvider = 'google';
       applied.push('Set provider to Google');
     }
@@ -71,9 +71,12 @@ export class AISettingsAdapter {
       if ((appSettings.llmProvider || 'google') === 'google') {
         fixes.llmModel = 'gemini-1.5-flash'; // Use 1.5-flash as default instead of 2.5-flash
         applied.push('Set model to Gemini 1.5 Flash');
+      } else if (appSettings.llmProvider === 'openrouter') {
+        fixes.llmModel = 'meta-llama/llama-3.3-70b-instruct';
+        applied.push('Set model to Llama 3.3 70B Instruct (OpenRouter)');
       } else {
-        fixes.llmModel = 'llama-3.3-70b-instruct';
-        applied.push('Set model to Llama 3.3 70B Instruct');
+        fixes.llmModel = 'llama-3.1-8b-instruct';
+        applied.push('Set model to Llama 3.1 8B Instruct');
       }
     }
 
@@ -98,20 +101,24 @@ export class AISettingsAdapter {
     return { fixed: fixes, applied };
   }
 
-  private normalizeProvider(provider?: string): 'google' | 'lmstudio' {
+  private normalizeProvider(provider?: string): 'google' | 'lmstudio' | 'openrouter' {
     if (!provider) return 'google';
-    
+
     const normalized = provider.toLowerCase();
-    
+
     // Map legacy providers
     if (['openai', 'openai-compatible'].includes(normalized)) {
       return 'google'; // Migrate from OpenAI to Google
     }
-    
+
     if (['lmstudio', 'lm-studio', 'local', 'custom'].includes(normalized)) {
       return 'lmstudio';
     }
-    
-    return ['google', 'lmstudio'].includes(normalized) ? normalized as 'google' | 'lmstudio' : 'google';
+
+    if (['openrouter', 'open-router'].includes(normalized)) {
+      return 'openrouter';
+    }
+
+    return ['google', 'lmstudio', 'openrouter'].includes(normalized) ? normalized as 'google' | 'lmstudio' | 'openrouter' : 'google';
   }
 }

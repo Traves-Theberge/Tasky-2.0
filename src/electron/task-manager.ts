@@ -7,7 +7,7 @@ import { TaskyEngine } from '../core/task-manager/tasky-engine';
 import { SqliteTaskStorage } from '../core/storage/SqliteTaskStorage';
 import { TaskyTask, TaskyTaskSchema, TaskStatus, CreateTaskInput, UpdateTaskInput } from '../types/task';
 import logger from '../lib/logger';
-import { notificationUtility } from './notification-utility';
+
 
 /**
  * ElectronTaskManager
@@ -19,7 +19,7 @@ import { notificationUtility } from './notification-utility';
  */
 export class ElectronTaskManager {
   private engine: TaskyEngine;
-  private notificationManager: TaskNotificationManager;
+
   private dbPath: string;
 
   constructor() {
@@ -33,7 +33,6 @@ export class ElectronTaskManager {
     logger.info('Using SQLite task storage at', this.dbPath);
 
     this.engine = new TaskyEngine(undefined, storageImpl);
-    this.notificationManager = new TaskNotificationManager();
     this.setupIpcHandlers();
   }
 
@@ -43,7 +42,7 @@ export class ElectronTaskManager {
       if (wins && wins.length > 0) {
         wins[0].webContents.send('tasky:tasks-updated');
       }
-    } catch {}
+    } catch { }
   }
 
   private setupIpcHandlers(): void {
@@ -78,24 +77,15 @@ export class ElectronTaskManager {
       try {
         validateCreateTask(taskInput);
         const result = await this.engine.createTask(taskInput);
-        
+
         if (!result.success) {
           throw new Error(result.error || 'Failed to create task');
         }
-        
+
         const task = result.data!;
-        
-        // Show creation notification
-        notificationUtility.showTaskCreatedNotification(
-          task.schema.title,
-          task.schema.description
-        );
-        
-        // Schedule notification if task has due date
-        if (task.schema.dueDate) {
-          this.notificationManager.scheduleTaskDueNotification(task);
-        }
-        
+
+
+
         this.emitTasksUpdated();
         return task;
       } catch (error) {
@@ -109,34 +99,18 @@ export class ElectronTaskManager {
         if (!isNonEmptyString(id)) throw new Error('Invalid id');
         validateUpdateTask(updates);
         const result = await this.engine.updateTask(id, updates);
-        
+
         if (!result.success) {
           throw new Error(result.error || 'Failed to update task');
         }
-        
+
         const task = result.data!;
 
-        // Announce status changes via assistant bubble
-        try {
-          const assistant: any = (global as any).assistant;
-          if (assistant && typeof assistant.speak === 'function' && updates && typeof updates === 'object') {
-            if ((updates as any).status === TaskStatus.IN_PROGRESS) {
-              assistant.speak(`Started: ${task.schema.title}`);
-            }
-            if ((updates as any).status === TaskStatus.COMPLETED) {
-              assistant.speak(`Completed: ${task.schema.title}`);
-            }
-          }
-        } catch {}
-        
-        // Update notification if due date changed
-        if (task.schema.dueDate) {
-          this.notificationManager.cancelNotification(id);
-          if (task.reminderEnabled !== false) {
-            this.notificationManager.scheduleTaskDueNotification(task);
-          }
-        }
-        
+
+
+
+
+
         this.emitTasksUpdated();
         return task;
       } catch (error) {
@@ -148,12 +122,12 @@ export class ElectronTaskManager {
     ipcMain.handle('task:delete', async (event: any, id: string) => {
       try {
         const result = await this.engine.deleteTask(id);
-        
+
         if (!result.success) {
           throw new Error(result.error || 'Failed to delete task');
         }
-        
-        this.notificationManager.cancelNotification(id);
+
+
         this.emitTasksUpdated();
         return result.data;
       } catch (error) {
@@ -161,7 +135,7 @@ export class ElectronTaskManager {
         // Attempt a soft-reload of tasks storage and report a friendly error
         try {
           await this.engine.initialize();
-        } catch {}
+        } catch { }
         throw error;
       }
     });
@@ -170,11 +144,11 @@ export class ElectronTaskManager {
       try {
         if (!isNonEmptyString(id)) throw new Error('Invalid id');
         const result = await this.engine.getTask(id);
-        
+
         if (!result.success) {
           throw new Error(result.error || 'Failed to get task');
         }
-        
+
         return result.data;
       } catch (error) {
         logger.error('Error getting task:', error);
@@ -185,11 +159,11 @@ export class ElectronTaskManager {
     ipcMain.handle('task:list', async (event: any, filters?: any) => {
       try {
         const result = await this.engine.getTasks(filters);
-        
+
         if (!result.success) {
           throw new Error(result.error || 'Failed to list tasks');
         }
-        
+
         return result.data || [];
       } catch (error) {
         logger.error('Error listing tasks:', error);
@@ -200,11 +174,11 @@ export class ElectronTaskManager {
     ipcMain.handle('task:stats', async (event: any) => {
       try {
         const result = await this.engine.getTaskAnalytics();
-        
+
         if (!result.success) {
           throw new Error(result.error || 'Failed to get task stats');
         }
-        
+
         return result.data;
       } catch (error) {
         logger.error('Error getting task stats:', error);
@@ -229,7 +203,7 @@ export class ElectronTaskManager {
         const observation = await this.engine.observe();
         const strategy = await this.engine.orient(observation);
         const actions = await this.engine.decide(strategy);
-        
+
         return {
           observation,
           strategy,
@@ -264,24 +238,24 @@ export class ElectronTaskManager {
     ipcMain.handle('task:archive-completed', async (event: any) => {
       try {
         const tasksResult = await this.engine.getTasks();
-        
+
         if (!tasksResult.success || !tasksResult.data) {
           throw new Error(tasksResult.error || 'Failed to get tasks');
         }
-        
+
         const completedTasks = tasksResult.data.filter((t: TaskyTask) => t.status === TaskStatus.COMPLETED);
         const results = [];
-        
+
         for (const task of completedTasks) {
-          const archiveResult = await this.engine.updateTask(task.schema.id, { 
+          const archiveResult = await this.engine.updateTask(task.schema.id, {
             status: TaskStatus.ARCHIVED
           });
-          
+
           if (archiveResult.success && archiveResult.data) {
             results.push(archiveResult.data);
           }
         }
-        
+
         this.emitTasksUpdated();
         return results;
       } catch (error) {
@@ -391,7 +365,7 @@ export class ElectronTaskManager {
               const parsed = JSON.parse(raw);
               if (Array.isArray(parsed)) records = parsed;
               else if (parsed && Array.isArray(parsed.tasks)) records = parsed.tasks;
-            } catch {}
+            } catch { }
           } else if (ext === 'csv') {
             const lines: string[] = raw.split(/\r?\n/).filter(Boolean);
             if (lines.length > 0) {
@@ -461,13 +435,8 @@ export class ElectronTaskManager {
           throw new Error(result.error || 'Failed to mark task completed');
         }
         const task = result.data;
-        // Assistant bubble notification
-        try {
-          const assistant: any = (global as any).assistant;
-          if (assistant && typeof assistant.speak === 'function') {
-            assistant.speak(`Completed: ${task.schema.title}`);
-          }
-        } catch {}
+
+
         return task;
       } catch (error) {
         logger.error('Error marking task completed:', error);
@@ -523,14 +492,9 @@ export class ElectronTaskManager {
       }
       const task = taskResult.data;
 
-      // Announce start and attempt to set status to IN_PROGRESS
-      try {
-        const assistant: any = (global as any).assistant;
-        if (assistant && typeof assistant.speak === 'function') {
-          assistant.speak(`Executing: ${task.schema.title}`);
-        }
-      } catch {}
-      try { await this.engine.updateTask(id, { status: TaskStatus.IN_PROGRESS } as any); } catch {}
+
+
+      try { await this.engine.updateTask(id, { status: TaskStatus.IN_PROGRESS } as any); } catch { }
 
       // Determine execution directory
       const baseDir = (() => {
@@ -540,7 +504,7 @@ export class ElectronTaskManager {
               ? task.schema.executionPath
               : path.join(process.cwd(), task.schema.executionPath);
           }
-        } catch {}
+        } catch { }
         return process.cwd();
       })();
 
@@ -554,9 +518,9 @@ export class ElectronTaskManager {
       // Watch for sentinel file to auto-complete
       const sentinelDir = path.join(baseDir, '.tasky', 'status');
       const sentinelFile = `done-${id}`;
-      try { fs.mkdirSync(sentinelDir, { recursive: true }); } catch {}
+      try { fs.mkdirSync(sentinelDir, { recursive: true }); } catch { }
       const sentinelPath = path.join(sentinelDir, sentinelFile);
-      try { if (fs.existsSync(sentinelPath)) fs.unlinkSync(sentinelPath); } catch {}
+      try { if (fs.existsSync(sentinelPath)) fs.unlinkSync(sentinelPath); } catch { }
 
       // Launch execution without blocking the event loop
       exec.execute(task, provider).catch((e) => logger.error('Agent execution failed:', e));
@@ -569,19 +533,14 @@ export class ElectronTaskManager {
         try {
           if (fs.existsSync(sentinelPath)) {
             clearInterval(interval);
-            try { fs.unlinkSync(sentinelPath); } catch {}
+            try { fs.unlinkSync(sentinelPath); } catch { }
             try {
               const result = await this.engine.updateTask(id, { status: TaskStatus.COMPLETED } as any);
               if (result.success && result.data) {
-                // Use Tasky assistant notification instead of Windows notification
-                try {
-                  const assistant: any = (global as any).assistant;
-                  if (assistant && typeof assistant.speak === 'function') {
-                    assistant.speak(`Completed: ${result.data.schema.title}`);
-                  }
-                } catch {}
+
+
               }
-            } catch {}
+            } catch { }
           } else if (Date.now() - start > maxWaitMs) {
             clearInterval(interval);
           }
@@ -602,27 +561,23 @@ export class ElectronTaskManager {
     try {
       // Initialize the engine first
       const initResult = await this.engine.initialize();
-      
+
       if (!initResult.success) {
         throw new Error(initResult.error || 'Failed to initialize task engine');
       }
-      
+
       // Load existing tasks and schedule notifications
       const tasksResult = await this.engine.getTasks();
-      
+
       if (!tasksResult.success || !tasksResult.data) {
         logger.warn('Failed to load tasks for notification scheduling:', tasksResult.error);
         return;
       }
-      
+
       let tasks = tasksResult.data;
-      
-      for (const task of tasks) {
-        if (task.schema.dueDate && task.status !== TaskStatus.COMPLETED && task.status !== TaskStatus.ARCHIVED) {
-          this.notificationManager.scheduleTaskDueNotification(task);
-        }
-      }
-      
+
+
+
       logger.info(`Initialized task manager with ${tasks.length} tasks`);
     } catch (error) {
       logger.error('Error initializing task manager:', error);
@@ -632,71 +587,7 @@ export class ElectronTaskManager {
 
   // Cleanup method
   cleanup(): void {
-    this.notificationManager.cleanup();
   }
 }
 
-export class TaskNotificationManager {
-  private notifications: Map<string, NodeJS.Timeout> = new Map();
 
-  scheduleTaskDueNotification(task: TaskyTask): void {
-    if (!task.schema.dueDate || task.reminderEnabled === false) return;
-
-    const now = new Date();
-    const dueDate = new Date(task.schema.dueDate);
-    
-    // Schedule notification 15 minutes before due time
-    const notificationTime = new Date(dueDate.getTime() - 15 * 60 * 1000);
-    
-    // Only schedule if notification time is in the future
-    if (notificationTime <= now) return;
-
-    const timeout = setTimeout(() => {
-      this.sendTaskDueNotification(task);
-    }, notificationTime.getTime() - now.getTime());
-
-    // Cancel any existing notification for this task
-    this.cancelNotification(task.schema.id);
-    this.notifications.set(task.schema.id, timeout);
-
-   logger.debug(`Scheduled notification for task "${task.schema.title}" at ${notificationTime.toLocaleString()}`);
-  }
-
-  private sendTaskDueNotification(task: TaskyTask): void {
-    try {
-      // Use Tasky assistant notification instead of Windows notification
-      const assistant: any = (global as any).assistant;
-      if (assistant && typeof assistant.speak === 'function') {
-        assistant.speak(`Task due soon: ${task.schema.title}`);
-      }
-      
-      // Remove from tracking after showing
-      this.notifications.delete(task.schema.id);
-      
-      logger.debug(`Sent notification for task: ${task.schema.title}`);
-    } catch (error) {
-      logger.warn('Error sending task notification:', error);
-    }
-  }
-
-  cancelNotification(taskId: string): void {
-    const timeout = this.notifications.get(taskId);
-    if (timeout) {
-      clearTimeout(timeout);
-      this.notifications.delete(taskId);
-    logger.debug(`Cancelled notification for task: ${taskId}`);
-    }
-  }
-
-  cleanup(): void {
-    // Cancel all pending notifications
-    Array.from(this.notifications.keys()).forEach(taskId => {
-      const timeout = this.notifications.get(taskId);
-      if (timeout) {
-        clearTimeout(timeout);
-      }
-    });
-    this.notifications.clear();
-   logger.debug('Cleaned up all task notifications');
-  }
-}

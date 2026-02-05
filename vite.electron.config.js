@@ -8,7 +8,7 @@ export default defineConfig({
       entry: {
         main: 'src/main.ts',
         preload: 'src/preload.ts',
-        scheduler: 'src/electron/scheduler.ts',
+
         storage: 'src/electron/storage.ts',
         assistant: 'src/electron/assistant.ts',
         'assistant-script': 'src/electron/assistant-script.ts',
@@ -25,7 +25,7 @@ export default defineConfig({
         'yaml',
         'xml2js',
         'sound-play',
-          'better-sqlite3',
+        'better-sqlite3',
         'child_process',
         'path',
         'fs',

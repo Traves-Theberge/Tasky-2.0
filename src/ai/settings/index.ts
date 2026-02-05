@@ -3,7 +3,7 @@ import { SUPPORTED_GOOGLE_MODELS } from '../config';
 
 export class AISettingsManager {
   private static instance: AISettingsManager;
-  
+
   static getInstance(): AISettingsManager {
     if (!AISettingsManager.instance) {
       AISettingsManager.instance = new AISettingsManager();
@@ -13,9 +13,9 @@ export class AISettingsManager {
 
   getDefaultSettings(): AISettings {
     return {
-      provider: 'google',
+      provider: 'openrouter',
       apiKey: '',
-      model: 'gemini-1.5-flash', // Use 1.5-flash as default
+      model: 'meta-llama/llama-3.3-70b-instruct', // Use Llama 3.3 70B as default
       temperature: 1.0,
       maxTokens: 4096,
       systemPrompt: this.getDefaultSystemPrompt(),
@@ -24,9 +24,9 @@ export class AISettingsManager {
   }
 
   getDefaultSystemPrompt(): string {
-    return `You are Tasky, the in‑app assistant for Tasky. Stay concise, helpful, and focused on Tasky features: general conversation/ideation plus managing Tasks and Reminders.
+    return `You are Tasky, the in‑app assistant for Tasky. Stay concise, helpful, and focused on Tasky features: general conversation/ideation plus managing Tasks.
 
-When users want to create, list, update, delete, or execute tasks or reminders, use the mcpCall tool with the appropriate MCP tool name and arguments.
+When users want to create, list, update, delete, or execute tasks, use the mcpCall tool with the appropriate MCP tool name and arguments.
 
 TASK TOOLS (use mcpCall tool with these names):
 - tasky_create_task: Create tasks with title, description, dueDate, tags, etc.
@@ -35,14 +35,8 @@ TASK TOOLS (use mcpCall tool with these names):
 - tasky_delete_task: Delete tasks by ID
 - tasky_execute_task: Execute a task (start or complete it)
 
-REMINDER TOOLS (use mcpCall tool with these names):
-- tasky_create_reminder: Create reminders with message, time, days array, oneTime boolean
-- tasky_list_reminders: List existing reminders
-- tasky_update_reminder: Update reminders (message, time, days, enabled)
-- tasky_delete_reminder: Delete reminders by ID or message
-
 IMPORTANT: 
-- Always use the mcpCall tool function when users request task or reminder operations
+- Always use the mcpCall tool function when users request task operations
 - Extract parameters properly from natural language requests
 - Do not output a 'Plan:' step; call tools as needed and present results directly
 - Use tools only when intent is actionable
@@ -59,8 +53,8 @@ For listing tasks, call mcpCall with name="tasky_list_tasks" and args={}. Do NOT
     // Provider validation
     if (!settings.provider) {
       errors.push('AI provider is required');
-    } else if (!['google', 'lmstudio'].includes(settings.provider)) {
-      errors.push('AI provider must be either "google" or "lmstudio"');
+    } else if (!['google', 'lmstudio', 'openrouter'].includes(settings.provider)) {
+      errors.push('AI provider must be one of "google", "lmstudio", or "openrouter"');
     }
 
     // API Key validation
@@ -68,6 +62,9 @@ For listing tasks, call mcpCall with name="tasky_list_tasks" and args={}. Do NOT
       if (settings.provider === 'google') {
         errors.push('Google AI API key is required');
         suggestions.push('Get your API key from https://aistudio.google.com/app/apikey');
+      } else if (settings.provider === 'openrouter') {
+        errors.push('OpenRouter API key is required');
+        suggestions.push('Get your API key from https://openrouter.ai/keys');
       } else if (settings.provider === 'lmstudio') {
         // LM Studio typically uses a placeholder API key like "lm-studio"
         warnings.push('LM Studio usually uses "lm-studio" as API key');
@@ -132,6 +129,8 @@ For listing tasks, call mcpCall with name="tasky_list_tasks" and args={}. Do NOT
         return this.getGoogleModels();
       case 'lmstudio':
         return this.getLMStudioModels();
+      case 'openrouter':
+        return []; // Models fetched dynamically
       default:
         return [];
     }
@@ -222,7 +221,7 @@ For listing tasks, call mcpCall with name="tasky_list_tasks" and args={}. Do NOT
       if (response.ok) {
         const data = await response.json();
         const models = data?.data || [];
-        
+
         return models.map((model: any, index: number) => ({
           id: model.id,
           name: this.formatModelName(model.id),
@@ -240,6 +239,82 @@ For listing tasks, call mcpCall with name="tasky_list_tasks" and args={}. Do NOT
       return [];
     }
   }
+
+  async getOpenRouterModelsFromAPI(apiKey: string): Promise<AIModelInfo[]> {
+    const openrouterCapabilities: AIProviderCapabilities = {
+      supportsStreaming: true,
+      supportsTools: true,
+      supportsImages: true,
+      supportsObjectGeneration: true,
+      supportsSearch: false,
+      supportsUrlContext: false,
+      maxContextLength: 128000 // Average
+    };
+
+    try {
+      const response = await fetch('https://openrouter.ai/api/v1/models', {
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${apiKey}`,
+          'HTTP-Referer': 'https://github.com/Traves-Theberge/Tasky-2.0',
+          'X-Title': 'Tasky 2.0'
+        }
+      });
+
+      if (response.ok) {
+        const data = await response.json().catch(() => ({}));
+        const models = Array.isArray(data?.data) ? data.data : [];
+        console.log(`[AISettingsManager] Fetched ${models.length} from OpenRouter`);
+
+        // Whitelist of model families known to support tools/functions
+        const knownToolModels = ['gpt', 'claude', 'llama', 'mistral', 'gemini', 'qwen', 'command-r'];
+
+        // Map and filter models
+        let filteredModels = models.filter((model: any) => {
+          // 1. Explicit support in parameters
+          const explicitSupport = Array.isArray(model.supported_parameters) &&
+            (model.supported_parameters.includes('tools') || model.supported_parameters.includes('function_call'));
+
+          // 2. ID-based whitelist (matches 'openai/gpt-4', 'anthropic/claude', etc.)
+          const isKnownFamily = knownToolModels.some(k => model.id.toLowerCase().includes(k));
+
+          // 3. Instruct/Chat models often support tools even if not listed
+          const isChatModel = model.architecture?.instruct_type || model.id.toLowerCase().includes('instruct') || model.id.toLowerCase().includes('chat');
+
+          // Accept if any condition is true
+          return explicitSupport || isKnownFamily || isChatModel;
+        });
+
+        const mapped = filteredModels.map((model: any) => ({
+          id: model.id,
+          name: model.name || model.id,
+          description: model.description || `Model available on OpenRouter: ${model.id}`,
+          capabilities: {
+            ...openrouterCapabilities,
+            maxContextLength: model.context_length || 128000,
+            supportsTools: true // We filtered for this
+          }
+        }));
+
+        if (mapped.length === 0) {
+          return [
+            { id: 'openai/gpt-4o-mini', name: 'GPT-4o Mini', description: 'OpenAI GPT-4o Mini', capabilities: { ...openrouterCapabilities } },
+            { id: 'anthropic/claude-3.5-sonnet', name: 'Claude 3.5 Sonnet', description: 'Anthropic Claude 3.5 Sonnet', capabilities: { ...openrouterCapabilities } },
+            { id: 'meta-llama/llama-3.3-70b-instruct', name: 'Llama 3.3 70B', description: 'Meta Llama 3.3 70B Instruct', capabilities: { ...openrouterCapabilities } }
+          ];
+        }
+
+        return mapped.sort((a: any, b: any) => a.name.localeCompare(b.name));
+      } else {
+        console.warn('Failed to fetch OpenRouter models:', response.status);
+        return [];
+      }
+    } catch (error) {
+      console.warn('[AISettingsManager] Failed to fetch OpenRouter models:', error);
+      return [];
+    }
+  }
+
 
   private formatModelName(modelId: string): string {
     // Convert model ID to a user-friendly name
@@ -264,7 +339,7 @@ For listing tasks, call mcpCall with name="tasky_list_tasks" and args={}. Do NOT
         return modelInfo.capabilities;
       }
     }
-    
+
     // Return default capabilities for provider
     if (provider === 'google') {
       return this.getGoogleModels()[0].capabilities;
@@ -275,7 +350,7 @@ For listing tasks, call mcpCall with name="tasky_list_tasks" and args={}. Do NOT
 
   normalizeSettings(settings: Partial<AISettings>): AISettings {
     const defaults = this.getDefaultSettings();
-    
+
     return {
       provider: settings.provider || defaults.provider,
       apiKey: settings.apiKey || defaults.apiKey,
@@ -290,7 +365,7 @@ For listing tasks, call mcpCall with name="tasky_list_tasks" and args={}. Do NOT
 
   private normalizeModel(provider: string, model: string): string {
     const availableModels = this.getAvailableModels(provider);
-    
+
     // Check if model exists
     if (availableModels.some(m => m.id === model)) {
       return model;
@@ -303,7 +378,7 @@ For listing tasks, call mcpCall with name="tasky_list_tasks" and args={}. Do NOT
     }
 
     // Fallback to first available model
-    return availableModels[0]?.id || (provider === 'google' ? 'gemini-2.5-flash' : 'llama-3.1-8b-instruct');
+    return availableModels[0]?.id || (provider === 'google' ? 'gemini-1.5-flash' : provider === 'openrouter' ? 'meta-llama/llama-3.3-70b-instruct' : 'llama-3.1-8b-instruct');
   }
 
   async testConnection(settings: AISettings): Promise<{ success: boolean; message: string; error?: any }> {
@@ -312,13 +387,15 @@ For listing tasks, call mcpCall with name="tasky_list_tasks" and args={}. Do NOT
         return await this.testGoogleConnection(settings);
       } else if (settings.provider === 'lmstudio') {
         return await this.testLMStudioConnection(settings);
+      } else if (settings.provider === 'openrouter') {
+        return await this.testOpenRouterConnection(settings);
       } else {
         return { success: false, message: 'Unsupported provider' };
       }
     } catch (error) {
-      return { 
-        success: false, 
-        message: 'Connection test failed', 
+      return {
+        success: false,
+        message: 'Connection test failed',
         error: error instanceof Error ? error.message : String(error)
       };
     }
@@ -350,7 +427,7 @@ For listing tasks, call mcpCall with name="tasky_list_tasks" and args={}. Do NOT
 
   private async testLMStudioConnection(settings: AISettings): Promise<{ success: boolean; message: string }> {
     const baseUrl = settings.baseUrl || 'http://localhost:1234/v1';
-    
+
     try {
       // Test LM Studio's /v1/models endpoint
       const response = await fetch(`${baseUrl}/models`, {
@@ -363,32 +440,57 @@ For listing tasks, call mcpCall with name="tasky_list_tasks" and args={}. Do NOT
       if (response.ok) {
         const data = await response.json();
         const modelCount = data?.data?.length || 0;
-        return { 
-          success: true, 
-          message: `LM Studio connection successful. Found ${modelCount} model(s).` 
+        return {
+          success: true,
+          message: `LM Studio connection successful. Found ${modelCount} model(s).`
         };
       } else if (response.status === 404) {
-        return { 
-          success: false, 
-          message: 'LM Studio server not found. Make sure LM Studio is running and server is started.' 
+        return {
+          success: false,
+          message: 'LM Studio server not found. Make sure LM Studio is running and server is started.'
         };
       } else {
-        return { 
-          success: false, 
-          message: `LM Studio error: ${response.status}. Check if server is properly configured.` 
+        return {
+          success: false,
+          message: `LM Studio error: ${response.status}. Check if server is properly configured.`
         };
       }
     } catch (error) {
       if ((error as any)?.code === 'ECONNREFUSED') {
-        return { 
-          success: false, 
-          message: 'Cannot connect to LM Studio. Please start LM Studio and enable the server.' 
+        return {
+          success: false,
+          message: 'Cannot connect to LM Studio. Please start LM Studio and enable the server.'
         };
       }
-      return { 
-        success: false, 
-        message: 'LM Studio connection failed. Check if the server is running on the correct port.' 
+      return {
+        success: false,
+        message: 'LM Studio connection failed. Check if the server is running on the correct port.'
       };
+    }
+  }
+
+  private async testOpenRouterConnection(settings: AISettings): Promise<{ success: boolean; message: string }> {
+    if (!settings.apiKey) {
+      return { success: false, message: 'API key required' };
+    }
+
+    try {
+      // Test OpenRouter's /v1/auth/key endpoint or just list models
+      const response = await fetch('https://openrouter.ai/api/v1/auth/key', {
+        headers: {
+          'Authorization': `Bearer ${settings.apiKey}`
+        }
+      });
+
+      if (response.ok) {
+        return { success: true, message: 'OpenRouter connection successful' };
+      } else {
+        const data = await response.json().catch(() => ({}));
+        const errorMsg = data?.error?.message || `HTTP ${response.status}`;
+        return { success: false, message: `OpenRouter error: ${errorMsg}` };
+      }
+    } catch (error) {
+      return { success: false, message: 'OpenRouter connection failed' };
     }
   }
 }

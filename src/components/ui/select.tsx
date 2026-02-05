@@ -28,10 +28,10 @@ interface SelectValueProps extends React.HTMLAttributes<HTMLSpanElement> {
   children?: React.ReactNode;
 }
 
-export function Select({ value, onValueChange, children, style, ...props }: SelectProps) {
+export function Select({ value, onValueChange, children, style, className, ...props }: SelectProps) {
   return (
-    <select 
-      className="border border-border/30 rounded-2xl px-4 py-2.5 text-card-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-lg hover:shadow-xl transition-all duration-300 font-medium bg-card/50 backdrop-blur-sm hover:bg-card/70 cursor-pointer min-w-[160px]"
+    <select
+      className={`border border-border/30 rounded-2xl px-4 py-2.5 text-card-foreground focus:ring-2 focus:ring-primary/20 focus:border-primary shadow-lg hover:shadow-xl transition-all duration-300 font-medium bg-card/50 backdrop-blur-sm hover:bg-card/70 cursor-pointer min-w-[160px] ${className || ''}`}
       value={value}
       onChange={(e) => onValueChange && onValueChange(e.target.value)}
       style={style}

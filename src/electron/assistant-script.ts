@@ -19,7 +19,7 @@ const containerEl = document.getElementById('tasky-container') as HTMLElement | 
 function getAvatarRectNow(): DOMRect | null {
   const character = document.getElementById('tasky-character') as HTMLElement | null;
   if (!character) return null;
-  
+
   // Get the actual character element (whether it's text or contains an image)
   return character.getBoundingClientRect();
 }
@@ -36,29 +36,36 @@ let bubbleVisible = false;
 let draggingEnabled = true;
 let lastIgnoreState: boolean | null = null;
 
+// Manual dragging state
+let isDragging = false;
+let mouseStartX = 0;
+let mouseStartY = 0;
+let windowStartX = 0;
+let windowStartY = 0;
+
 // Simple IPC handlers
 function positionBubble() {
   if (!bubble) return;
-  
+
   const avatarRect = getAvatarRectNow();
   if (!avatarRect) return;
-  
+
   const gap = 50; // MUCH larger gap to prevent any overlap
   const bubbleWidth = 250; // slightly smaller bubble width
   const viewportWidth = document.documentElement.clientWidth || window.innerWidth;
   const viewportPadding = 15; // more padding from screen edges
-  
+
   // Set bubble width
   bubble.style.width = `${bubbleWidth}px`;
   bubble.style.maxWidth = `${bubbleWidth}px`;
   bubble.style.minWidth = `180px`; // minimum width if needed
-  
+
   let leftPosition: number;
-  
+
   if (bubbleSide === 'left') {
     // Position bubble to the left of avatar with large gap
     leftPosition = avatarRect.left - gap - bubbleWidth;
-    
+
     // If bubble would go off-screen, place it with minimum padding
     if (leftPosition < viewportPadding) {
       leftPosition = viewportPadding;
@@ -72,7 +79,7 @@ function positionBubble() {
   } else {
     // Position bubble to the right of avatar with large gap
     leftPosition = avatarRect.right + gap;
-    
+
     // If bubble would go off-screen, adjust position and width
     if (leftPosition + bubbleWidth > viewportWidth - viewportPadding) {
       const availableWidth = viewportWidth - viewportPadding - (avatarRect.right + gap);
@@ -88,51 +95,58 @@ function positionBubble() {
       }
     }
   }
-  
+
   // Set position
   bubble.style.left = `${leftPosition}px`;
   bubble.style.right = 'auto';
   bubble.style.top = `${avatarRect.top + avatarRect.height / 2}px`;
   bubble.style.transform = 'translateY(-50%)';
-  
+
 
 }
 
 function showBubble(text: string) {
   if (!bubble) return;
-  
+
   // Log current notification appearance settings
   console.log('🎨 Notification Appearance Settings:');
   console.log('  Background Color:', notificationColor);
   console.log('  Text Color:', notificationTextColor);
   console.log('  Font:', notificationFont);
   console.log('  Bubble Side:', bubbleSide);
-  
+
   bubble.textContent = text;
   bubble.style.background = notificationColor;
   bubble.style.color = notificationTextColor;
   bubble.style.fontFamily = notificationFont === 'system' ? '-apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif' : notificationFont;
   bubble.style.display = 'block';
+  bubble.style.display = 'block';
+
+  // Notify main process to resizing window (expand to 800px)
+  ipcRenderer.send('assistant:bubble-visible', true);
+
   positionBubble();
-  
+
   // Trigger animation
   setTimeout(() => {
     bubble.style.opacity = '1';
     bubble.style.transform = 'translateY(-50%) scale(1)';
   }, 10);
-  
+
   bubbleVisible = true;
 }
 
 function hideBubble() {
   if (!bubble || !bubbleVisible) return;
-  
+
   bubble.style.opacity = '0';
   bubble.style.transform = 'translateY(-50%) scale(0.9)';
-  
+
   setTimeout(() => {
     bubble.style.display = 'none';
     bubbleVisible = false;
+    // Notify main process to shrink window (back to 450px)
+    ipcRenderer.send('assistant:bubble-visible', false);
   }, 300);
 }
 
@@ -151,7 +165,7 @@ window.addEventListener('DOMContentLoaded', () => {
           img.style.height = '80px';
           img.draggable = false;
           character.appendChild(img);
-          
+
           // Fade in
           setTimeout(() => {
             character.style.opacity = '1';
@@ -179,10 +193,10 @@ window.addEventListener('DOMContentLoaded', () => {
 // IPC message handlers
 ipcRenderer.on('tasky-speak', (event: any, text: string) => {
   if (isDelivering) return; // Prevent overlapping messages
-  
+
   isDelivering = true;
   showBubble(text);
-  
+
   // Auto-hide after 5 seconds
   setTimeout(() => {
     hideBubble();
@@ -194,16 +208,16 @@ ipcRenderer.on('tasky-speak', (event: any, text: string) => {
 
 ipcRenderer.on('tasky-change-avatar', (event: any, avatarName: string) => {
   if (!character) return;
-  
+
   // Clear existing content
   character.innerHTML = '';
   character.textContent = '';
-  
+
   if (avatarName === 'Custom') {
     // Will be handled by set-custom-avatar
     return;
   }
-  
+
   if (avatarName === 'Tasky') {
     // Load the proper Tasky image
     ipcRenderer.invoke('get-tasky-avatar-data-url')
@@ -237,7 +251,7 @@ ipcRenderer.on('tasky-change-avatar', (event: any, avatarName: string) => {
       'Bear': '🐻',
       'Panda': '🐼'
     };
-    
+
     const emoji = avatarMap[avatarName] || '📋';
     character.textContent = emoji;
     character.style.opacity = '1';
@@ -246,11 +260,12 @@ ipcRenderer.on('tasky-change-avatar', (event: any, avatarName: string) => {
 
 ipcRenderer.on('tasky-set-custom-avatar', (event: any, dataUrl: string) => {
   if (!character) return;
-  
+
+
   // Clear existing content
   character.innerHTML = '';
   character.textContent = '';
-  
+
   const img = document.createElement('img');
   img.src = dataUrl;
   img.alt = 'Custom Avatar';
@@ -300,12 +315,12 @@ window.addEventListener('DOMContentLoaded', () => {
   const getAvatarRect = () => {
     return getAvatarRectNow();
   };
-  
+
   const getBubbleRect = () => {
     const bubble = document.getElementById('notification-bubble');
     return bubble && bubble.style.display !== 'none' ? bubble.getBoundingClientRect() : null;
   };
-  
+
   const hitTest = (x: number, y: number) => {
     const a = getAvatarRect();
     const b = getBubbleRect();
@@ -321,14 +336,14 @@ window.addEventListener('DOMContentLoaded', () => {
       lastIgnoreState = ignore;
       try {
         ipcRenderer.send('assistant:set-ignore-mouse-events', ignore);
-      } catch {}
+      } catch { }
     }
   };
 
   document.addEventListener('mousemove', onMove);
   try {
     ipcRenderer.send('assistant:set-ignore-mouse-events', false);
-  } catch {}
+  } catch { }
 
   // NUCLEAR OPTION: Completely disable ALL mouse right-click events
   const disableRightClick = (e: MouseEvent) => {
@@ -381,12 +396,48 @@ window.addEventListener('DOMContentLoaded', () => {
   const avatar = document.getElementById('tasky-character') as HTMLElement | null;
   if (avatar) {
     (avatar.style as any).pointerEvents = 'auto';
-    
-    avatar.addEventListener('mousedown', () => {
+
+    avatar.addEventListener('mousedown', (e: MouseEvent) => {
       lastIgnoreState = false;
       try {
         ipcRenderer.send('assistant:set-ignore-mouse-events', false);
-      } catch {}
+      } catch { }
+
+      if (e.button === 0) { // Left click
+        isDragging = true;
+        mouseStartX = e.screenX;
+        mouseStartY = e.screenY;
+        windowStartX = window.screenX;
+        windowStartY = window.screenY;
+
+        // Prevent default to avoid text selection etc
+        e.preventDefault();
+      }
+    });
+
+    window.addEventListener('mousemove', (e: MouseEvent) => {
+      if (isDragging) {
+        const deltaX = e.screenX - mouseStartX;
+        const deltaY = e.screenY - mouseStartY;
+
+        ipcRenderer.send('assistant:drag-window', {
+          x: windowStartX + deltaX,
+          y: windowStartY + deltaY
+        });
+      }
+    });
+
+    window.addEventListener('mouseup', () => {
+      isDragging = false;
+    });
+
+    avatar.addEventListener('dblclick', (e: MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      console.log('[Assistant] Double click detected, opening settings...');
+      try {
+        ipcRenderer.send('assistant:open-settings');
+      } catch { }
     });
   }
   if (container) {
@@ -400,7 +451,7 @@ window.addEventListener('DOMContentLoaded', () => {
       lastIgnoreState = ignore;
       try {
         ipcRenderer.send('assistant:set-ignore-mouse-events', ignore);
-      } catch {}
+      } catch { }
     }
   });
 
@@ -430,3 +481,10 @@ window.addEventListener('resize', () => {
 });
 
 // Assistant script loaded
+
+// Handle window resize (triggered by main process when bubble shows/hides)
+window.addEventListener('resize', () => {
+  if (bubbleVisible) {
+    positionBubble();
+  }
+});

@@ -14,7 +14,7 @@ const mcpInputSchema = z.object({
 });
 
 export const mcpCall: any = toolAny({
-  description: 'Call MCP tools for task and reminder management',
+  description: 'Call MCP tools for task management',
   inputSchema: mcpInputSchema as any,
   execute: async (input: any) => {
     const name = String(input?.name ?? '');
@@ -45,22 +45,19 @@ export async function callMcpTool(
  * Core MCP execution function - handles all MCP tool calls
  */
 async function executeMcpTool(
-  name: string, 
-  args: any, 
-  toolCallId?: string, 
+  name: string,
+  args: any,
+  toolCallId?: string,
   abortSignal?: AbortSignal
 ): Promise<string> {
   const id = toolCallId || `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
-  
+
   // Preprocess natural arguments to expected fields
   const prepArgs = preprocessArgs(name, args);
 
   console.log('[MCP] Executing tool:', name);
   console.log('[MCP] Parameters:', JSON.stringify(prepArgs, null, 2));
-  
-  // Validate parameters for common issues
-  // No hard validation here; server now supports execute by title
-  
+
   // Handle test environments
   if (isTestEnvironment()) {
     return handleTestEnvironment(name);
@@ -68,32 +65,32 @@ async function executeMcpTool(
 
   try {
     // Request user confirmation (auto-accept for read-only tools)
-  const accepted = await requestUserConfirmation(id, name, prepArgs, abortSignal);
-    
+    const accepted = await requestUserConfirmation(id, name, prepArgs, abortSignal);
+
     if (!accepted) {
       emitToolEvent(id, 'error', name, args, 'User cancelled');
       return 'Tool call cancelled by user.';
     }
 
     // Notify UI: tool started
-  emitToolEvent(id, 'start', name, prepArgs);
+    emitToolEvent(id, 'start', name, prepArgs);
 
     // Make MCP call with abort signal support
-  const result = await performMcpCall(name, prepArgs, abortSignal);
-    
+    const result = await performMcpCall(name, prepArgs, abortSignal);
+
     console.log('[MCP] Tool execution completed, result:', result);
-    
-  emitToolEvent(id, 'done', name, prepArgs, result);
+
+    emitToolEvent(id, 'done', name, prepArgs, result);
     return result;
 
   } catch (err: any) {
-  const errorMsg = err?.message || String(err);
-  emitToolEvent(id, 'error', name, prepArgs, errorMsg);
-    
+    const errorMsg = err?.message || String(err);
+    emitToolEvent(id, 'error', name, prepArgs, errorMsg);
+
     if (abortSignal?.aborted) {
       return 'Tool call was cancelled.';
     }
-    
+
     return `MCP error: ${errorMsg}`;
   }
 }
@@ -145,47 +142,15 @@ function preprocessArgs(name: string, raw: any): any {
         for (const cand of candidates) {
           const m = String(cand).match(/^(.*?)(?:\s+(?:name|title))?\s+to\s+(.+)$/i);
           if (m) {
-            const left = m[1].replace(/["']/g,'').replace(/^\s*from\s+/i,'').trim();
+            const left = m[1].replace(/["']/g, '').replace(/^\s*from\s+/i, '').trim();
             a.matchTitle = left;
-            if (!a.newTitle) a.newTitle = m[2].replace(/["']/g,'').trim();
+            if (!a.newTitle) a.newTitle = m[2].replace(/["']/g, '').trim();
             break;
           }
         }
       }
       delete a.to; delete a.value; delete a.new;
       delete a.rename; delete a.newName; delete a.name;
-    }
-    if (n === 'tasky_update_reminder') {
-      // If an id is provided but doesn't look like a real reminder ID, discard it to allow message matching
-      if (a.id && !/^rem_/.test(String(a.id))) {
-        delete a.id;
-      }
-      if (!a.id && a.message && !a.matchMessage) a.matchMessage = a.message;
-      if (!a.id && a.name && !a.matchMessage) a.matchMessage = a.name;
-      if (!a.id && a.title && !a.matchMessage) a.matchMessage = a.title;
-      if (!a.newMessage) {
-        if (typeof a.to === 'string') a.newMessage = a.to;
-        else if (typeof a.value === 'string') a.newMessage = a.value;
-        else if (typeof a.new === 'string') a.newMessage = a.new;
-      }
-      if (!a.newMessage && typeof a.rename === 'string') a.newMessage = a.rename;
-      if (!a.newMessage && typeof a.newName === 'string') a.newMessage = a.newName;
-      if (!a.newMessage && typeof a.newTitle === 'string') a.newMessage = a.newTitle;
-      // Parse phrase patterns and override matchMessage when detected
-      if (typeof a === 'object') {
-        const candidates = [a.message, a.matchMessage, a.name, a.title].filter(Boolean) as string[];
-        for (const cand of candidates) {
-          const m = String(cand).match(/^(.*?)(?:\s+(?:name|title|message))?\s+to\s+(.+)$/i);
-          if (m) {
-            const left = m[1].replace(/["']/g,'').replace(/^\s*from\s+/i,'').trim();
-            a.matchMessage = left;
-            if (!a.newMessage) a.newMessage = m[2].replace(/["']/g,'').trim();
-            break;
-          }
-        }
-      }
-      delete a.to; delete a.value; delete a.new;
-      delete a.rename; delete a.newName; delete a.name; delete a.title; delete a.newTitle;
     }
     if (n === 'tasky_delete_task') {
       // Discard suspicious id shapes to allow title matching
@@ -201,21 +166,6 @@ function preprocessArgs(name: string, raw: any): any {
         }
       }
     }
-    if (n === 'tasky_delete_reminder') {
-      // Discard suspicious id shapes to allow message matching (valid reminders start with rem_)
-      if (a.id && !/^rem_/i.test(String(a.id))) {
-        delete a.id;
-      }
-      if (!a.id) {
-        if (!a.message && typeof a.name === 'string') a.message = a.name;
-        if (!a.message && typeof a.title === 'string') a.message = a.title;
-        if (!a.message && typeof a.matchMessage === 'string') a.message = a.matchMessage;
-        if (typeof a.message === 'string') {
-          // Light sanitize common leading verbs
-          a.message = a.message.replace(/^\s*(delete|remove)\s+/i, '').trim();
-        }
-      }
-    }
     return a;
   } catch {
     return raw;
@@ -225,9 +175,9 @@ function preprocessArgs(name: string, raw: any): any {
 // Helper functions
 function isTestEnvironment(): boolean {
   try {
-    return typeof process !== 'undefined' && 
-           process.env && 
-           (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test');
+    return typeof process !== 'undefined' &&
+      process.env &&
+      (process.env.VITEST === 'true' || process.env.NODE_ENV === 'test');
   } catch {
     return false;
   }
@@ -244,16 +194,16 @@ function shouldAutoConfirm(toolName: string, args?: any): boolean {
   try {
     const n = String(toolName || '').toLowerCase();
     console.log('[MCP] Checking auto-confirm for tool:', n);
-    
+
     if (args && args.skipConfirm === true) {
       console.log('[MCP] Auto-confirm via skipConfirm flag');
       return true;
     }
-    
+
     // Treat list/get operations as read-only
     const isReadOnly = n.includes('list_') || n.startsWith('list') || n.includes('get_') || n.startsWith('get') || n.includes('tasky_list');
     console.log('[MCP] Auto-confirm result:', isReadOnly);
-    
+
     return isReadOnly;
   } catch {
     console.log('[MCP] Auto-confirm check failed, defaulting to false');
@@ -262,9 +212,9 @@ function shouldAutoConfirm(toolName: string, args?: any): boolean {
 }
 
 async function requestUserConfirmation(
-  id: string, 
-  name: string, 
-  args: any, 
+  id: string,
+  name: string,
+  args: any,
   abortSignal?: AbortSignal
 ): Promise<boolean> {
   // Auto-accept non-destructive tools
@@ -282,7 +232,7 @@ async function requestUserConfirmation(
       try {
         abortSignal?.removeEventListener('abort', abortHandler);
         (window as any).removeEventListener('tasky:tool:confirm:response', responseHandler);
-      } catch {}
+      } catch { }
     };
 
     const abortHandler = () => {
@@ -300,15 +250,15 @@ async function requestUserConfirmation(
 
     // Emit confirmation request
     try {
-      (window as any).dispatchEvent(new CustomEvent('tasky:tool:confirm', { 
-        detail: { id, name, args } 
+      (window as any).dispatchEvent(new CustomEvent('tasky:tool:confirm', {
+        detail: { id, name, args }
       }));
-    } catch {}
+    } catch { }
 
     try {
       abortSignal?.addEventListener('abort', abortHandler);
       (window as any).addEventListener('tasky:tool:confirm:response', responseHandler);
-    } catch {}
+    } catch { }
 
     // Auto-cancel after 30s
     setTimeout(() => {
@@ -320,7 +270,7 @@ async function requestUserConfirmation(
 
 async function performMcpCall(name: string, args: any, abortSignal?: AbortSignal): Promise<string> {
   const controller = new AbortController();
-  
+
   // Chain abort signals
   if (abortSignal) {
     abortSignal.addEventListener('abort', () => controller.abort());
@@ -332,7 +282,7 @@ async function performMcpCall(name: string, args: any, abortSignal?: AbortSignal
     method: 'tools/call',
     params: { name, arguments: args || {} }
   };
-  
+
   console.log('[MCP] Sending request to MCP server via IPC:', JSON.stringify(requestBody, null, 2));
 
   // Use IPC to communicate with MCP server via main process
@@ -367,25 +317,25 @@ async function performMcpCall(name: string, args: any, abortSignal?: AbortSignal
       })
       .join('\n');
   }
-  
+
   if (typeof content === 'string') {
     return content;
   }
-  
+
   return JSON.stringify(content, null, 2);
 }
 
 function emitToolEvent(id: string, phase: string, name: string, args?: any, output?: string): void {
   try {
-    (window as any).dispatchEvent(new CustomEvent('tasky:tool', { 
-      detail: { 
-        id, 
-        phase, 
-        name, 
-        args, 
+    (window as any).dispatchEvent(new CustomEvent('tasky:tool', {
+      detail: {
+        id,
+        phase,
+        name,
+        args,
         output: phase === 'done' ? output : undefined,
         error: phase === 'error' ? output : undefined
-      } 
+      }
     }));
-  } catch {}
+  } catch { }
 }

@@ -4,7 +4,7 @@ import type { AIConfig } from '../../ai';
 
 // UI Components
 import { Button } from '../ui/button';
-import { Trash } from 'lucide-react';
+import { Trash, X } from 'lucide-react';
 import { Modal } from '../ui/modal';
 
 // Chat Components
@@ -111,7 +111,7 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
     switchToChat,
     createNewChat,
   } = useChatPersistence();
-  
+
   // Other state
   const [input, setInput] = useState('');
   const [busy, setBusy] = useState(false);
@@ -185,17 +185,17 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
     try {
       // Reset all chats in the database
       await window.electronAPI.resetChats();
-      
+
       // Clear local state
       setMessages([]);
       setInput('');
       setError(null);
       setStreamingAssistantMessage('');
       setBusy(false);
-      
+
       // Reset to no chat ID (empty state)
       switchToChat(null);
-      
+
       if (abortRef.current) {
         abortRef.current.abort();
         abortRef.current = null;
@@ -213,7 +213,7 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
         window.electronAPI.setSetting('llmSystemPrompt' as any, TASKY_DEFAULT_PROMPT);
         setSystemPrompt(TASKY_DEFAULT_PROMPT);
       }
-    } catch {}
+    } catch { }
   }, [useCustomPrompt]);
 
   // MCP health check
@@ -221,8 +221,8 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
     if (checkedMcp) return;
     setCheckedMcp(true);
     try {
-      if (typeof process !== 'undefined' && (process as any).env && 
-          (((process as any).env as any).VITEST || ((process as any).env as any).NODE_ENV === 'test')) {
+      if (typeof process !== 'undefined' && (process as any).env &&
+        (((process as any).env as any).VITEST || ((process as any).env as any).NODE_ENV === 'test')) {
         setMcpReady(false);
         return;
       }
@@ -246,10 +246,10 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
       model: settings.llmModel,
       baseUrl: settings.llmBaseUrl
     });
-    
+
     const adapter = new AISettingsAdapter();
     const settingsManager = AISettingsManager.getInstance();
-    
+
     // First pass: auto-fix obvious issues
     const autoFix = adapter.autoFixAppSettings(settings);
     if (autoFix.applied.length > 0) {
@@ -259,34 +259,34 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
         onSettingChange?.(key as keyof AppSettings, value);
       });
     }
-    
+
     // Validate current settings
     const aiSettings = adapter.fromAppSettings(settings);
     const validation = settingsManager.validateSettings(aiSettings);
-    
-    console.log('[Chat] Validation result:', { 
-      isValid: validation.isValid, 
-      errors: validation.errors.length, 
-      warnings: validation.warnings.length 
+
+    console.log('[Chat] Validation result:', {
+      isValid: validation.isValid,
+      errors: validation.errors.length,
+      warnings: validation.warnings.length
     });
-    
+
     if (!validation.isValid) {
       console.warn('[Chat] Settings validation failed:', validation.errors);
-      
+
       // Show helpful error message inside the chat as an assistant bubble
       const errorMsg = validation.errors.join(', ');
-      const suggestionsMsg = validation.suggestions.length > 0 
+      const suggestionsMsg = validation.suggestions.length > 0
         ? ' Suggestions: ' + validation.suggestions.join(', ')
         : '';
-      
-      setMessages(prev => [...prev, { 
-        role: 'assistant', 
-        content: `Chat setup needed: ${errorMsg}${suggestionsMsg}` 
+
+      setMessages(prev => [...prev, {
+        role: 'assistant',
+        content: `Chat setup needed: ${errorMsg}${suggestionsMsg}`
       } as ChatMessage]);
-      
+
       return false;
     }
-    
+
     console.log('[Chat] Settings validation passed');
     return true;
   };
@@ -301,7 +301,7 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
     const aiSettings = adapter.fromAppSettings(settings);
     const settingsManager = AISettingsManager.getInstance();
     const normalizedSettings = settingsManager.normalizeSettings(aiSettings);
-    
+
     const config: AIConfig = {
       provider: normalizedSettings.provider,
       apiKey: normalizedSettings.apiKey,
@@ -310,22 +310,28 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
       maxTokens: normalizedSettings.maxTokens,
       baseUrl: normalizedSettings.baseUrl
     };
-    
+
     try {
+      if (!config.provider) throw new Error('No provider specified');
       return new AIService(config);
     } catch (error) {
       console.error('[Chat] Failed to create AI service:', error);
-      // Fallback to Google with user's preferred model or 1.5-flash
-      return new AIService({
-        provider: 'google',
-        apiKey: settings.llmApiKey || '',
-        model: settings.llmModel || 'gemini-1.5-flash', // Respect user choice
-        temperature: temperature
-      });
+      try {
+        // Ultimate fallback to Google without throwing
+        return new AIService({
+          provider: 'google',
+          apiKey: settings.llmApiKey || '',
+          model: settings.llmModel || 'gemini-1.5-flash',
+          temperature: temperature
+        });
+      } catch (fallbackError) {
+        console.error('[Chat] Ultimate fallback failed:', fallbackError);
+        return null; // Return null instead of crashing the whole component
+      }
     }
   }, [settings.llmProvider, settings.llmApiKey, settings.llmModel, settings.llmBaseUrl, temperature]);
 
-  const providerSupported = useMemo(() => ['google', 'lmstudio'].includes(
+  const providerSupported = useMemo(() => ['google', 'lmstudio', 'openrouter'].includes(
     (settings.llmProvider || 'google').toLowerCase()
   ), [settings.llmProvider]);
 
@@ -359,7 +365,7 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
       console.log('[Chat] Blocked: empty input or busy:', { trimmed, busy });
       return;
     }
-    
+
     // Ensure we have a chat to save to
     let currentChatId = chatId;
     if (!currentChatId) {
@@ -370,12 +376,12 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
         return;
       }
     }
-    
+
     // Quick path: keyword-based list commands (ensure tool runs even if model doesn't)
     try {
       const lower = trimmed.toLowerCase();
-  const wantsListReminders = /\b(list|show|display)\s+reminders?\b/.test(lower);
-  const wantsListTasks = /\b(list|show|display)\s+tasks?\b/.test(lower);
+      const wantsListReminders = /\b(list|show|display)\s+reminders?\b/.test(lower);
+      const wantsListTasks = /\b(list|show|display)\s+tasks?\b/.test(lower);
       if (mcpReady && (wantsListReminders || wantsListTasks)) {
         setError(null);
         // Append user message and clear input immediately
@@ -383,30 +389,30 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
         setInput('');
         requestAnimationFrame(scrollToBottom);
         setBusy(true);
-        const id = `${Date.now()}-${Math.random().toString(36).slice(2,6)}`;
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         const toolName = wantsListReminders ? 'tasky_list_reminders' : 'tasky_list_tasks';
         // create abort controller for this quick tool call
         let controller = new AbortController();
         abortRef.current = controller;
         try {
           (window as any).dispatchEvent(new CustomEvent('tasky:tool', { detail: { id, phase: 'start', name: toolName, args: {} } }));
-        } catch {}
+        } catch { }
         try {
           const output = await callMcpTool(toolName, {}, { abortSignal: controller.signal });
           try {
             (window as any).dispatchEvent(new CustomEvent('tasky:tool', { detail: { id, phase: 'done', name: toolName, args: {}, output } }));
-          } catch {}
-        } catch (err:any) {
+          } catch { }
+        } catch (err: any) {
           try {
             (window as any).dispatchEvent(new CustomEvent('tasky:tool', { detail: { id, phase: 'error', name: toolName, args: {}, error: err?.message || String(err) } }));
-          } catch {}
+          } catch { }
         } finally {
           abortRef.current = null;
           setBusy(false);
         }
         return;
       }
-    } catch {}
+    } catch { }
 
     // Check for inline JSON tool call pattern and run immediately
     try {
@@ -414,13 +420,13 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
       if (maybeJson && maybeJson.name && typeof maybeJson.name === 'string') {
         setError(null);
         setBusy(true);
-        const id = `${Date.now()}-${Math.random().toString(36).slice(2,6)}`;
+        const id = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
         let controller = new AbortController();
         abortRef.current = controller;
         // surface confirm overlay
         try {
           (window as any).dispatchEvent(new CustomEvent('tasky:tool:confirm', { detail: { id, name: maybeJson.name, args: maybeJson.args || {} } }));
-        } catch {}
+        } catch { }
         const acceptedPromise = new Promise<boolean>((resolve) => {
           const handler = (e: any) => {
             const d = e?.detail || {};
@@ -441,12 +447,12 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
         const output = await callMcpTool(maybeJson.name, maybeJson.args || {}, { abortSignal: controller.signal });
         try {
           (window as any).dispatchEvent(new CustomEvent('tasky:tool', { detail: { id, phase: 'done', name: maybeJson.name, args: maybeJson.args || {}, output } }));
-        } catch {}
+        } catch { }
         abortRef.current = null;
         setBusy(false);
         return;
       }
-    } catch {}
+    } catch { }
 
     // Validate settings before sending
     console.log('[Chat] Validating settings...');
@@ -455,7 +461,7 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
       return;
     }
     console.log('[Chat] Validation passed, proceeding with send');
-    
+
     setError(null);
     const next = [...messagesRef.current, { role: 'user', content: trimmed } as ChatMessage];
     setMessages(next);
@@ -473,8 +479,8 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
         throw new Error('Selected provider not yet supported in this chat module');
       }
 
-      const effectiveSysRaw = useCustomPrompt && systemPrompt.trim().length > 0 
-        ? systemPrompt.trim() 
+      const effectiveSysRaw = useCustomPrompt && systemPrompt.trim().length > 0
+        ? systemPrompt.trim()
         : TASKY_DEFAULT_PROMPT;
       const effectiveSys = sanitizeSystemPrompt(effectiveSysRaw);
 
@@ -509,51 +515,74 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
       console.log('[Chat] Tools enabled:', !!tools, 'MCP ready:', mcpReady);
 
       try {
-        const result = await aiService.streamText(
-          chatMessages as any,
-          {
-            onStart: () => {
-              console.log('[Chat] Stream started');
+        if (!aiService) {
+          throw new Error('AI Service not initialized. Please check your API key and provider in Settings.');
+        }
+
+        let result;
+        try {
+          console.log('[Chat] Attempting stream with tools:', !!tools);
+          result = await aiService.streamText(
+            chatMessages as any,
+            {
+              onStart: () => console.log('[Chat] Stream started'),
+              onError: (error) => console.error('[Chat] Stream error:', error)
             },
-            onError: (error) => {
-              console.error('[Chat] Stream error:', error);
-            }
-          },
-          tools,
-          controller.signal
-        );
-        
+            tools,
+            controller.signal
+          );
+        } catch (initialErr: any) {
+          // Retry without tools if 400 Bad Request (common with OpenRouter models rejecting tools)
+          const msg = initialErr?.message || '';
+          if (tools && (msg.includes('400') || msg.includes('unexpected_http_status') || msg.includes('Invalid schema'))) {
+            console.warn('[Chat] Initial stream failed with 400/schema error. Retrying without tools...');
+            if (controller.signal.aborted) throw initialErr;
+
+            result = await aiService.streamText(
+              chatMessages as any,
+              {
+                onStart: () => console.log('[Chat] Retry stream started'),
+                onError: (error) => console.error('[Chat] Retry stream error:', error)
+              },
+              undefined, // No tools
+              controller.signal
+            );
+          } else {
+            throw initialErr;
+          }
+        }
+
         // Stream response
         let assistantMessage = '';
         let streamStarted = false;
         setStreamingAssistantMessage(''); // Reset streaming content
-        
+
         try {
           for await (const chunk of result.textStream) {
             if (controller.signal.aborted) {
               console.log('[Chat] Stream aborted by user');
               break;
             }
-            
+
             assistantMessage += chunk;
             setStreamingAssistantMessage(assistantMessage);
 
             const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
             const shouldFlush = now - (lastFlushRef.current || 0) > 60 || chunk.includes('\n');
-            
+
             if (shouldFlush) {
               lastFlushRef.current = now;
-              
+
               // Only add the message once at the start
               if (!streamStarted) {
                 setMessages(prev => [...prev, { role: 'assistant', content: '' } as ChatMessage]);
                 streamStarted = true;
               }
-              
+
               autoScrollIfNeeded();
             }
           }
-          
+
           // Final update - set the complete message
           setStreamingAssistantMessage(''); // Clear streaming state
           setMessages(prev => {
@@ -568,11 +597,11 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
             return copy;
           });
           autoScrollIfNeeded();
-          
+
         } catch (streamError: any) {
           console.warn('[Chat] Stream interrupted:', streamError.message);
           setStreamingAssistantMessage(''); // Clear streaming state on error
-          
+
           if (assistantMessage.length > 0) {
             setMessages(prev => {
               const copy = [...prev];
@@ -586,14 +615,14 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
               return copy;
             });
           }
-          
+
           if (!controller.signal.aborted) {
             throw streamError;
           }
         }
-        
+
         // No chat persistence needed
-        
+
       } catch (schemaErr: any) {
         // If tool schema errors (400) or invalid function schema, retry without tools
         const msg = schemaErr?.message || '';
@@ -605,7 +634,7 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
           throw schemaErr;
         }
       }
-      
+
     } catch (e: any) {
       console.error('[Chat] Error during stream:', e);
 
@@ -615,6 +644,7 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
       if (isSchemaOr400) {
         try {
           console.warn('[Chat] Retrying without tools due to schema/400 error');
+          if (!aiService) throw new Error('AI Service vanished during retry');
           const retryResult = await aiService.streamText(
             chatMessages as any,
             {
@@ -691,7 +721,7 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
 
       setError(msg);
       console.error('Chat error:', msg);
-      
+
       // No chat persistence needed
     } finally {
       abortRef.current = null;
@@ -703,11 +733,11 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
   const onStop = () => {
     try {
       abortRef.current?.abort();
-    } catch {}
+    } catch { }
   };
 
   return (
-  <div ref={rootRef} className="h-full w-full flex flex-col relative">
+    <div ref={rootRef} className="h-full w-full flex flex-col relative">
 
       {!providerSupported && (
         <div className="flex-shrink-0 text-xs text-accent mb-3 px-4">
@@ -715,8 +745,17 @@ For listing reminders, call mcpCall with name="tasky_list_reminders" and args={}
         </div>
       )}
 
-  {/* Unified message area (scrollable) */}
-  <div className="flex-1 min-h-[60vh] md:min-h-[70vh] w-full flex flex-col bg-background overflow-hidden">
+      {error && (
+        <div className="flex-shrink-0 bg-red-500/10 border border-red-500/20 text-red-500 text-sm px-4 py-3 mx-4 mb-2 rounded-lg flex items-center justify-between animate-in fade-in slide-in-from-top-2">
+          <span>{error}</span>
+          <button onClick={() => setError(null)} className="ml-2 hover:opacity-80 p-0.5 rounded-full hover:bg-red-500/10">
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
+      {/* Unified message area (scrollable) */}
+      <div className="flex-1 min-h-[60vh] md:min-h-[70vh] w-full flex flex-col bg-background overflow-hidden">
         <div
           ref={scrollRef}
           className="chat-scroll-container flex-1 min-h-0 overflow-y-auto no-scrollbar px-5 md:px-6 pt-2 pb-4 w-full flex flex-col"

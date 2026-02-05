@@ -1,5 +1,5 @@
 import type { AIConfig, AIProvider } from '../types';
-import { GoogleAIProvider, LMStudioProvider } from '../providers';
+import { GoogleAIProvider, LMStudioProvider, OpenRouterAIProvider } from '../providers';
 
 export const DEFAULT_AI_CONFIG: AIConfig = {
   provider: 'google',
@@ -11,12 +11,12 @@ export const DEFAULT_AI_CONFIG: AIConfig = {
 export const SUPPORTED_GOOGLE_MODELS = [
   'gemini-2.5-pro',
   'gemini-2.5-flash',
-  'gemini-2.5-flash-lite', 
+  'gemini-2.5-flash-lite',
   'gemini-2.0-flash',
   'gemini-1.5-flash-latest',
   'gemini-1.5-flash-8b-latest',
   // Legacy models for compatibility
-  'gemini-1.5-flash', 
+  'gemini-1.5-flash',
   'gemini-1.5-flash-8b'
 ] as const;
 
@@ -33,6 +33,8 @@ export function createAIProvider(config: AIConfig): AIProvider {
         apiKey: config.apiKey,
         modelId: config.model
       });
+    case 'openrouter':
+      return new OpenRouterAIProvider(config.apiKey);
     default:
       throw new Error(`Unsupported provider: ${config.provider}`);
   }
@@ -43,7 +45,8 @@ export function validateModel(provider: string, model: string): string {
     case 'google':
       return SUPPORTED_GOOGLE_MODELS.includes(model as any) ? model : 'gemini-1.5-flash'; // Use 1.5-flash as fallback
     case 'lmstudio':
-      return model; // LM Studio providers can use any model
+    case 'openrouter':
+      return model; // These providers can use any model
     default:
       return 'gemini-1.5-flash'; // Use 1.5-flash as default fallback
   }

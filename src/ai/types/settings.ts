@@ -1,5 +1,5 @@
 export interface AISettings {
-  provider: 'google' | 'lmstudio';
+  provider: 'google' | 'lmstudio' | 'openrouter';
   apiKey: string;
   model: string;
   temperature: number;

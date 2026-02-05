@@ -4,11 +4,9 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { z } from 'zod';
 import { TaskBridge } from './utils/task-bridge.js';
-import { ReminderBridge } from './utils/reminder-bridge.js';
 
 // Initialize bridges
 const taskBridge = new TaskBridge();
-const reminderBridge = new ReminderBridge();
 
 // Create MCP server
 const server = new McpServer({
@@ -44,7 +42,7 @@ server.tool(
       }
 
       const assignedAgent = args.assignedAgent || 'claude';
-      
+
       const result = await taskBridge.createTask({
         title,
         description: args.description,
@@ -236,187 +234,18 @@ server.tool(
   }
 );
 
-// Reminder Management Tools
-server.tool(
-  'tasky_create_reminder',
-  'Create a new Tasky reminder. Use this tool immediately when user mentions creating reminders. Do not ask for additional details - make reasonable defaults.',
-  {
-    message: z.string().describe('Reminder message (extract from user request)'),
-    time: z.string().describe('Time in HH:MM format. Common defaults: morning=09:00, afternoon=14:00, evening=18:00. Parse "10am"→"10:00", "2pm"→"14:00"'),
-    days: z.array(z.enum(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'])).optional().describe('Days of week. If user says "weekdays"→["monday","tuesday","wednesday","thursday","friday"]. If no days specified→defaults to daily (all 7 days)'),
-    enabled: z.boolean().optional().describe('Whether reminder is enabled').default(true),
-    oneTime: z.boolean().optional().describe('Whether this is a one-time reminder').default(false),
-  },
-  async (args) => {
-    try {
-      // Parse and normalize time format
-      let finalTime = args.time;
-      let isOneTime = args.oneTime || false;
-      
-      // Convert common time formats to HH:MM
-      const timeStr = args.time.toLowerCase().trim();
-      if (timeStr.includes('am') || timeStr.includes('pm')) {
-        // Parse "10am" → "10:00", "2pm" → "14:00", "10:30am" → "10:30"
-        const match = timeStr.match(/(\d{1,2})(:?\d{2})?\s*(am|pm)/);
-        if (match) {
-          let hours = parseInt(match[1]);
-          const minutes = match[2] ? match[2].replace(':', '') : '00';
-          const period = match[3];
-          
-          if (period === 'pm' && hours !== 12) hours += 12;
-          if (period === 'am' && hours === 12) hours = 0;
-          
-          finalTime = `${hours.toString().padStart(2, '0')}:${minutes.padStart(2, '0')}`;
-        }
-      }
-      
-      // Check if it's a relative time (contains "in" or "from now")
-      if (args.time.toLowerCase().includes('in ') || args.time.toLowerCase().includes('from now')) {
-        const { parseRelativeTime } = await import('./utils/time-parser.js');
-        const parsed = parseRelativeTime(args.time);
-        finalTime = parsed.time;
-        isOneTime = true; // Relative times should be one-time by default
-      }
-      
-      const result = await reminderBridge.createReminder({
-        message: args.message,
-        time: finalTime,
-        days: args.days,
-        enabled: args.enabled,
-        oneTime: isOneTime,
-      });
-      return result;
-    } catch (error) {
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Error creating reminder: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          },
-        ],
-        isError: true,
-      };
-    }
-  }
-);
-
-server.tool(
-  'tasky_list_reminders',
-  'List all Tasky reminders',
-  {
-    enabled: z.boolean().optional().describe('Filter by enabled status'),
-    day: z
-      .enum(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'])
-      .optional()
-      .describe('Filter by a specific day of week'),
-    search: z.string().optional().describe('Search substring in reminder message'),
-  },
-  async (args) => {
-    try {
-      // Pass the full args object so the bridge can handle all filters
-      const result = await reminderBridge.listReminders(args);
-      return result;
-    } catch (error) {
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Error listing reminders: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          },
-        ],
-        isError: true,
-      };
-    }
-  }
-);
-
-server.tool(
-  'tasky_update_reminder',
-  'Update an existing Tasky reminder',
-  {
-    id: z.string().optional().describe('Reminder ID to update (optional if matchMessage provided)'),
-    matchMessage: z.string().optional().describe('Exact or approximate reminder message to identify the reminder when id is not provided'),
-    message: z.string().optional().describe('Reminder message to match (alias for matchMessage when id is not provided). Prefer newMessage to change the message'),
-    newMessage: z.string().optional().describe('New reminder message (use this to rename)'),
-    time: z.string().optional().describe('New time in HH:MM format'),
-    days: z.array(z.enum(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'])).optional().describe('New days of the week'),
-    enabled: z.boolean().optional().describe('Whether reminder is enabled'),
-  },
-  async (args) => {
-    try {
-      let { id, matchMessage, message, newMessage, name, newName, newTitle, title, ...updates } = args as any;
-      if (!id && !matchMessage && message && Object.keys(updates).length > 0) {
-        matchMessage = message;
-      }
-      // Accept `name` or `title` as alias for matching message
-      if (!id && !matchMessage && name && Object.keys(updates).length > 0) {
-        matchMessage = name;
-      }
-      if (!id && !matchMessage && title && Object.keys(updates).length > 0) {
-        matchMessage = title;
-      }
-      if (newMessage) updates.message = newMessage;
-      // Accept newName/newTitle as alias for new message value
-      if (!updates.message && newName) updates.message = newName;
-      if (!updates.message && newTitle) updates.message = newTitle;
-      if (!updates.message && newMessage == null && args?.message && id) {
-        updates.message = args.message;
-      }
-      const result = await reminderBridge.updateReminder({ id, matchMessage, updates });
-      return result;
-    } catch (error) {
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Error updating reminder: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          },
-        ],
-        isError: true,
-      };
-    }
-  }
-);
-
-server.tool(
-  'tasky_delete_reminder',
-  'Delete a Tasky reminder by ID or exact/approximate message',
-  {
-    id: z.string().optional().describe('Reminder ID to delete'),
-    message: z.string().optional().describe('Exact or approximate reminder message to delete (used when id not provided)'),
-  },
-  async (args) => {
-    try {
-      if (!args?.id && !args?.message) {
-        throw new Error('Provide either id or message');
-      }
-      const result = await reminderBridge.deleteReminder(args);
-      return result;
-    } catch (error) {
-      return {
-        content: [
-          {
-            type: 'text',
-            text: `Error deleting reminder: ${error instanceof Error ? error.message : 'Unknown error'}`,
-          },
-        ],
-        isError: true,
-      };
-    }
-  }
-);
 
 // Start the server using stdio transport
 async function main() {
   console.error('Starting Tasky MCP server with stdio transport...');
-  
+
   const transport = new StdioServerTransport();
-  
+
   // Connect the server to the transport
   await server.connect(transport);
-  
+
   console.error('Tasky MCP server connected via stdio');
-  
+
   // Handle graceful shutdown
   process.on('SIGTERM', () => {
     console.error('Received SIGTERM, shutting down gracefully');

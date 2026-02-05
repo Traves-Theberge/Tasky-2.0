@@ -29,7 +29,7 @@ export class AIService {
     abortSignal?: AbortSignal
   ) {
     const model = this.provider.getModel(this.config.model);
-    
+
     const streamOptions: any = {
       model,
       messages,
@@ -49,9 +49,9 @@ export class AIService {
     }
 
     console.log(`[AIService] Streaming with ${this.config.provider} model: ${this.config.model}`);
-    
-  const result = await streamText(streamOptions);
-    
+
+    const result = await streamText(streamOptions);
+
     return {
       textStream: result.textStream,
       fullStream: result.fullStream,
@@ -66,7 +66,7 @@ export class AIService {
     tools?: any
   ) {
     const model = this.provider.getModel(this.config.model);
-    
+
     const generateOptions: any = {
       model,
       messages,
@@ -80,7 +80,7 @@ export class AIService {
     }
 
     console.log(`[AIService] Generating with ${this.config.provider} model: ${this.config.model}`);
-    
+
     return await generateText(generateOptions);
   }
 
